@@ -1,0 +1,10 @@
+# Build-Artefakte: werden aus songs/*.ly erzeugt
+output/
+
+# SoundFonts sind groß und werden beim ersten Rendern heruntergeladen
+soundfonts/*.sf2
+soundfonts/*.sf3
+
+.venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,20 @@
+[project]
+name = "ai-film-scores"
+version = "0.1.0"
+description = "Filmmusik mit Claude: LilyPond-Noten → PDF + MIDI → SoundFont → MP3"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "lilypond>=2.24",        # LilyPond-Binaries für Mac, Windows, Linux
+    "imageio-ffmpeg>=0.5",   # ffmpeg-Binary für Mac, Windows, Linux
+]
+
+[project.scripts]
+render = "filmmusik.render:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/filmmusik"]
