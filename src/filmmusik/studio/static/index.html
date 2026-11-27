@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Klangbrücke · Filmmusik-Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 30V12A10 10 0 0 1 12 2h18v8H14a4 4 0 0 0-4 4v16z' fill='%23ffc994'/%3E%3Crect x='14' y='14' width='16' height='6' rx='3' fill='%23f99b1c'/%3E%3Crect x='14' y='24' width='10' height='6' rx='3' fill='%23cf9ecf'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/lcars.css">
+  <link rel="stylesheet" href="css/panels.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body class="pal-abendrot">
+<div id="app">
+
+  <!-- ============ obere Reihe (Referenzbild 2: Blockreihe) ============ -->
+  <div class="elbow tl">
+    <span class="elbow-code">Filmmusik-Studio</span>
+    <span class="elbow-title" id="app-name">Klangbrücke</span>
+  </div>
+
+  <header class="topbar">
+    <button class="block tab is-active" data-view="score"
+            data-tip="Partitur: die Noten deines Stücks. Klick auf eine Note, dann siehst du die passende Zeile im Code.">
+      <span class="label">Partitur</span></button>
+    <div class="block numblock" data-tip="BPM: Schläge pro Minute. Größere Zahl = schnellere Musik.">
+      <span class="num" id="hd-bpm">--</span><span class="label">BPM</span></div>
+    <button class="block tab" data-view="tracks"
+            data-tip="Spuren: Jedes Instrument hat eine eigene Zeile. So siehst du, wer wann spielt.">
+      <span class="label">Spuren</span></button>
+    <div class="block numblock" data-tip="Takte: kleine Abschnitte der Musik. Bei 4/4 hat jeder Takt vier Schläge.">
+      <span class="num" id="hd-bars">--</span><span class="label">Takte</span></div>
+    <button class="block tab" data-view="code"
+            data-tip="Code: die LilyPond-Datei. Sie ist Partitur, Klangquelle und Notizzettel in einem.">
+      <span class="label">Code</span></button>
+    <div class="block numblock" data-tip="Länge des Stücks in Sekunden.">
+      <span class="num" id="hd-sec">--</span><span class="label">Sek</span></div>
+    <div class="block status" data-tip="Systemstatus: Grün heißt bereit. Blinkt etwas rot, braucht es kurz einen Erwachsenen.">
+      <div class="leds" id="leds"></div><span class="label">Systemstatus</span></div>
+  </header>
+
+  <div class="analysis" data-tip="Klanganalyse: links die tiefen Töne, rechts die hohen. Je höher die Kurve, desto mehr Energie.">
+    <canvas id="analysis"></canvas><span class="label">Klanganalyse</span>
+  </div>
+
+  <div class="elbow tr"><span class="label">Kommunikation</span></div>
+
+  <div class="bar top">
+    <i style="--sc: var(--c1); width: 80px"></i>
+    <i class="grow" style="--sc: var(--c4)"></i>
+    <i style="--sc: var(--c3); width: 18%"></i>
+    <i style="--sc: var(--c5); width: 46px"></i>
+    <i style="--sc: var(--c2); width: 110px"></i>
+  </div>
+
+  <!-- ============ Mitte ============ -->
+  <nav class="arm left" aria-label="Studio">
+    <div class="block" data-tip="So viele Songs liegen im Ordner songs/.">
+      <span class="num" id="arm-count">00</span><span class="label">Songs</span></div>
+    <button class="block" id="btn-follow" aria-pressed="true"
+            data-tip="Folgen: Das Studio springt automatisch zu dem Song, an dem gerade gearbeitet wird.">
+      <span class="label">Folgen</span></button>
+    <button class="block" id="btn-palette"
+            data-tip="Palette: Farben umschalten zwischen Abendrot und Brücke.">
+      <span class="label">Palette</span></button>
+    <button class="block" id="btn-sounds" aria-pressed="true"
+            data-tip="Töne: kurze Piepser beim Klicken an oder aus.">
+      <span class="label">Töne</span></button>
+    <button class="block" id="btn-engineer" aria-pressed="false"
+            data-tip="Technik: zeigt Details für Toningenieure, zum Beispiel das Protokoll.">
+      <span class="label">Technik</span></button>
+    <div class="block fill"><span class="label" id="arm-clock">--:--</span></div>
+    <div class="block" data-tip="Abtastrate der fertigen MP3: 48 000 Messpunkte pro Sekunde, wie im Video.">
+      <span class="label">48 kHz</span></div>
+  </nav>
+
+  <section class="songlist" aria-label="Songs">
+    <div class="panel-head" style="--ph: var(--c3)">Songs</div>
+    <div class="rows" id="songrows"></div>
+  </section>
+
+  <main class="stage">
+    <div class="stage-head">
+      <h1 id="song-title">Bereit</h1>
+      <span class="meta" id="song-meta"></span>
+      <span class="spacer"></span>
+      <span class="chip" id="engrave-chip">Vorschau</span>
+      <span class="chip alert" id="master-chip" hidden></span>
+      <button class="pill" id="btn-master"
+              data-tip="Master erstellen: macht aus den Noten die fertige MP3 für deinen Film (dauert ein paar Sekunden).">
+        Master erstellen</button>
+    </div>
+    <div class="stage-alert" id="stage-alert" role="alert">
+      <span class="msg" id="alert-msg"></span>
+      <button class="pill small" id="alert-code">Zum Code</button>
+      <button class="pill small" id="alert-ask">Claude fragen</button>
+    </div>
+    <div class="stage-body">
+      <section class="view view-score show" id="view-score" aria-label="Partitur">
+        <div class="standby"><span class="num">47</span>Partitur wird geladen</div>
+      </section>
+      <section class="view view-code" id="view-code" aria-label="Code">
+        <div class="standby"><span class="num">12</span>Code-Ansicht in Vorbereitung</div>
+      </section>
+      <section class="view view-tracks" id="view-tracks" aria-label="Spuren">
+        <div class="standby"><span class="num">05</span>Spuren in Vorbereitung</div>
+      </section>
+    </div>
+  </main>
+
+  <section class="chat-log" aria-label="Kommunikation">
+    <div class="panel-head" style="--ph: var(--c2)">Gespräch <span class="num" id="chat-state">--</span></div>
+    <div class="chat-messages" id="chat-log">
+      <div class="standby"><span class="num">00</span>Kommunikation offline</div>
+    </div>
+  </section>
+
+  <nav class="arm right" aria-label="Kommunikation">
+    <button class="block" id="btn-newchat" aria-disabled="true"
+            data-tip="Neu: ein neues Gespräch mit Claude beginnen.">
+      <span class="label">Neu</span></button>
+    <button class="block" id="btn-stop" aria-disabled="true"
+            data-tip="Stopp: Claude mitten in der Arbeit anhalten.">
+      <span class="label">Stopp</span></button>
+    <div class="block fill"></div>
+    <div class="block"><span class="label" id="arm-link">Link</span></div>
+  </nav>
+
+  <!-- ============ untere Reihe ============ -->
+  <section class="console" aria-label="Transport">
+    <div id="wheel"></div>
+    <div class="lcd framebox" id="lcd" data-tip="Zeit und Position: Minuten:Sekunden, darunter Takt und Schlag.">
+      <div class="time" id="lcd-time">00:00<small>.0</small></div>
+      <div class="pos" id="lcd-pos">Takt 1 · Schlag 1</div>
+      <span class="framebox-label">Zeit</span>
+    </div>
+  </section>
+
+  <section class="mixer" aria-label="Mischpult">
+    <div class="framebox">
+      <span class="framebox-label">Mischpult</span>
+      <div class="mixer-strips" id="mixer-strips">
+        <div class="standby"><span class="num">16</span>Mischpult bereit</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chat-in" aria-label="Nachricht an Claude" id="chat-in">
+    <div class="chat-context" id="chat-context"></div>
+    <div class="chat-quick" id="chat-quick"></div>
+    <form class="chat-form" id="chat-form">
+      <textarea id="chat-text" rows="2" placeholder="Kommunikation nicht verbunden" disabled></textarea>
+      <button class="pill right" id="chat-send" type="submit" aria-disabled="true">Senden</button>
+    </form>
+  </section>
+
+  <footer class="ticker" id="ticker" aria-live="off"></footer>
+
+  <div class="elbow bl"><span class="label" id="bl-label">Daten</span></div>
+  <div class="bar bottom">
+    <i style="--sc: var(--c3); width: 60px"></i>
+    <i style="--sc: var(--c2); width: 12%"></i>
+    <i class="grow" style="--sc: var(--c1)"></i>
+    <i style="--sc: var(--c5); width: 8%"></i>
+    <i style="--sc: var(--c4); width: 70px"></i>
+  </div>
+  <div class="elbow br"></div>
+</div>
+
+<div id="tooltip" role="tooltip"></div>
+</body>
+</html>

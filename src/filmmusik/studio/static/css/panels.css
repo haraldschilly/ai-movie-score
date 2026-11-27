@@ -1,0 +1,28 @@
+/* =====================================================================
+   Klangbrücke – Panel-Stile (Inhalte innerhalb des LCARS-Rahmens)
+   ===================================================================== */
+
+/* ---------- Kommunikation: Eingabe ---------------------------------- */
+.chat-context { display: flex; flex-wrap: wrap; gap: 6px; min-height: 0; }
+.chat-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--seam); }
+.chat-quick .pill { justify-content: center; min-height: 32px; font-size: 13px; padding: 2px 8px; }
+.chat-quick .pill:nth-child(3n+1) { --pc: var(--c3); }
+.chat-quick .pill:nth-child(3n+2) { --pc: var(--c5); }
+.chat-quick .pill:nth-child(3n+3) { --pc: var(--c1); }
+.chat-form { display: flex; gap: var(--seam); flex: 1; min-height: 0; align-items: stretch; }
+.chat-form textarea {
+  flex: 1; min-height: 44px; resize: none;
+  padding: 8px 12px; border: 0; border-radius: 22px 0 0 22px;
+  background: #1a120a; color: var(--c7); font-size: 17px; line-height: 1.25; letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 2px var(--c4);
+}
+.chat-form textarea::placeholder { color: var(--dim); text-transform: uppercase; }
+.chat-form textarea:disabled { opacity: 0.6; }
+.chat-form .pill { min-width: 92px; justify-content: center; --pc: var(--c2); }
+.chat-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--c4) #000; }
+
+/* ---------- Mischpult (Platzhalter bis zum Live-Synth) ------------- */
+.mixer-strips { flex: 1; display: flex; gap: 10px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--c4) #000; }
+
+/* ---------- Konsole ------------------------------------------------- */
+#wheel { width: min(100%, 176px); aspect-ratio: 1; }
