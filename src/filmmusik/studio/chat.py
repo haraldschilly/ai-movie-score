@@ -42,6 +42,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from .. import lysafe
 from ..tools import ROOT, SONGS
 from . import library
 from .engrave import STUDIO, read_json, write_json
@@ -101,6 +102,64 @@ def _song_file(path: str | None) -> Path | None:
 
 
 _SAFE_ARG = re.compile(r"^[A-Za-z0-9_./*=:-]+$")
+# a song for `uv run render`: name, songs/<name>.ly, or a glob without directories (besides songs/)
+_SONG_GLOB = re.compile(r"^(songs/)?[A-Za-z0-9_*?-]*\*[A-Za-z0-9_*?-]*(\.ly)?$")
+_NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
+# options for git log/status/diff/show: an allowlist (git accepts abbreviated long options,
+# and options like --no-index or --output reach outside the repo)
+_GIT_READ_FLAG = re.compile(
+    r"^(--|-p|-s|-b|--patch|--no-patch|--oneline|--stat|--shortstat|--name-only|--name-status|"
+    r"--short|--branch|--graph|--all|--decorate|--no-color|--cached|--staged|--word-diff|"
+    r"--reverse|--follow|-\d+|-n\d*|-U\d+|--max-count=\d+|"
+    r"--(?:since|until|after|before|author|grep|format|pretty)=[^\s]*)$"
+)
+
+
+def _render_args_ok(args: list[str]) -> bool:
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--open":
+            pass
+        elif a == "--lufs" and i + 1 < len(args) and _NUMBER.match(args[i + 1]):
+            i += 1
+        elif a.startswith("--lufs=") and _NUMBER.match(a[7:]):
+            pass
+        elif a.startswith("-"):
+            return False  # also --soundfont and abbreviations like --so
+        elif not (library.NAME_RE.match(a) or _song_file(a) or _SONG_GLOB.match(a)):
+            return False
+        i += 1
+    return True
+
+
+def _pattern_ok(pattern: Any) -> bool:
+    """Glob patterns must stay relative and inside the search folder."""
+    if pattern is None:
+        return True
+    s = str(pattern).replace("\\", "/")
+    for part in re.split(r"[{},]", s):  # braces: {/etc/*,x} must not sneak an absolute path in
+        part = part.strip()
+        if part.startswith(("/", "~")) or re.match(r"^[A-Za-z]:", part) or ".." in part.split("/"):
+            return False
+    return True
+
+
+def _ly_content_problem(name: str, data: dict[str, Any]) -> str | None:
+    """Early feedback for Claude; render/engrave check the whole file again anyway."""
+    if name == "Write":
+        texts = [data.get("content")]
+    elif name == "Edit":
+        texts = [data.get("new_string")]
+    else:
+        texts = [e.get("new_string") for e in data.get("edits") or [] if isinstance(e, dict)]
+    for text in texts:
+        try:
+            lysafe.check_source(str(text or ""))
+        except lysafe.UnsafeLy as e:
+            return (f"In Songs ist kein Scheme-Code (#( … ), $ …), kein \\include und kein Dateizugriff erlaubt "
+                    f"({e.what}). Schreib die Musik ohne das.")
+    return None
 
 
 def _shell_safe(cmd: str) -> bool:
@@ -138,8 +197,10 @@ def _shell_safe(cmd: str) -> bool:
 def _part_ok(argv: list[str]) -> bool:
     if argv[:1] == ["cd"] and len(argv) == 2:
         return _inside(argv[1], ROOT) is not None
-    if argv[:3] in (["uv", "run", "render"], ["uv", "run", "check"]):
-        return all(_SAFE_ARG.match(a) and not a.startswith("--soundfont") or a in ("--open",) for a in argv[3:])
+    if argv[:3] == ["uv", "run", "render"]:
+        return _render_args_ok(argv[3:])
+    if argv[:3] == ["uv", "run", "check"]:
+        return all(a == "--no-download" for a in argv[3:])
     if argv[:2] == ["git", "add"]:
         files = [a for a in argv[2:] if a != "--"]
         return bool(files) and all(
@@ -160,7 +221,7 @@ def _part_ok(argv: list[str]) -> bool:
             i += 1
         return has_msg
     if argv[:2] in (["git", "log"], ["git", "status"], ["git", "diff"], ["git", "show"]):
-        return not any(a.startswith(("--output", "--ext-diff", "--textconv", "-o")) for a in argv[2:])
+        return all(_GIT_READ_FLAG.match(a) if a.startswith("-") else _SAFE_ARG.match(a) for a in argv[2:])
     return False
 
 
@@ -189,11 +250,13 @@ def check_tool(name: str, data: dict[str, Any]) -> str | None:
         return None if _inside(data.get("file_path"), ROOT) else "Im Studio darfst du nur Dateien im Repo lesen."
     if name in ("Glob", "Grep"):
         path = data.get("path")
-        return None if path is None or _inside(path, ROOT) else "Im Studio darfst du nur im Repo suchen."
+        globs = [data.get("pattern")] if name == "Glob" else [data.get("glob")]
+        ok = (path is None or _inside(path, ROOT)) and all(_pattern_ok(g) for g in globs)
+        return None if ok else "Im Studio darfst du nur im Repo suchen."
     if name in ("Write", "Edit", "MultiEdit"):
-        return None if _song_file(data.get("file_path")) else (
-            "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
-        )
+        if not _song_file(data.get("file_path")):
+            return "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
+        return _ly_content_problem(name, data)
     if name == "Bash":
         return None if bash_allowed(str(data.get("command", ""))) else (
             "Dieser Befehl ist im Studio nicht erlaubt. Erlaubt: uv run render …, uv run check …, "

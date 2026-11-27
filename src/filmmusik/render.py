@@ -21,6 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .lysafe import UnsafeLy, check_file
 from .tools import (
     OUT,
     ROOT,
@@ -89,6 +90,12 @@ def render(song: Path, sf: Path, lufs: float) -> Path:
     base = f"output/{name}"
     print(f"\n♪ {rel(song)}", flush=True)
 
+    # 0) Sicherheit: kein Scheme-Code, kein \include (LilyPond hat kein -dsafe mehr)
+    try:
+        check_file(song)
+    except UnsafeLy as e:
+        raise SongError(f"{rel(song)}: {e}") from None
+
     # 1) Noten (PDF) + MIDI
     r = run([lilypond_exe(), "--loglevel=WARN", "-o", base, song], check=False,
             capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -129,7 +136,7 @@ def render(song: Path, sf: Path, lufs: float) -> Path:
 
 def main() -> None:
     setup_console()
-    ap = argparse.ArgumentParser(description="LilyPond-Song -> Noten (PDF) + MP3")
+    ap = argparse.ArgumentParser(description="LilyPond-Song -> Noten (PDF) + MP3", allow_abbrev=False)
     ap.add_argument("songs", nargs="*", help="Songs (Name, Datei oder Muster); leer = alle")
     ap.add_argument("--soundfont", type=Path, help="eigene .sf2-Datei")
     ap.add_argument("--lufs", type=float, default=-16.0, help="Ziel-Lautheit (Standard -16)")

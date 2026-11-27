@@ -151,6 +151,8 @@ Schlagzeug), `romantik.ly` (Tonartwechsel, Tempowechsel), `messer.ly` (Horror, T
 - Dynamik nie *innerhalb* von `\repeat unfold` schreiben, sonst steht sie bei jeder
   Wiederholung im Notenbild. Besser: `c8\f \repeat unfold 7 c8`.
 - Höchstens ca. 6 Stimmen. Lieber wenige, die gut klingen.
+- **Kein Scheme-Code:** `#(…)`, `$…`, `\include` und Ähnliches lehnt `render` aus Sicherheitsgründen
+  ab. Erlaubt sind Werte wie `##f`, `#1`, `#UP`, `#'(1 . 2)`.
 
 ### Gut klingende `midiInstrument`-Namen (General MIDI)
 

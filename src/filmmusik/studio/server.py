@@ -81,7 +81,37 @@ def not_found(what: str = "Nicht gefunden") -> JSONResponse:
     return JSONResponse({"error": what}, status_code=404)
 
 
-def make_app(studio: Studio) -> Starlette:
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+
+
+class LocalOnly:
+    """Only the studio's own tab on this machine may talk to the server.
+
+    - Host must be 127.0.0.1/localhost: stops DNS rebinding (evil.example → 127.0.0.1).
+    - Origin, if the browser sends one, must be the studio itself. Browsers apply no CORS
+      to WebSockets, and a plain POST from any website reaches the server, so without
+      this any open tab could read the chat and give Claude orders.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket"):
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            host = headers.get("host", "")
+            origin = headers.get("origin")
+            ok = host.rsplit(":", 1)[0] in LOCAL_HOSTS and (origin is None or origin == f"http://{host}")
+            if not ok:
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await Response("Forbidden", status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def make_app(studio: Studio) -> LocalOnly:
     async def state(request: Request) -> Response:
         return JSONResponse(studio.snapshot())
 
@@ -200,7 +230,7 @@ def make_app(studio: Studio) -> Starlette:
         WebSocketRoute("/ws", ws),
         Mount("/", StudioFiles(directory=STATIC, html=True, check_dir=False)),
     ]
-    return Starlette(routes=routes)
+    return LocalOnly(Starlette(routes=routes))
 
 
 def free_port(start: int) -> int:

@@ -109,7 +109,10 @@ einen Neustart von `uv run studio`.
 
 ### Schnittstelle zwischen Server und Browser
 
-Alles nur auf `127.0.0.1`, ohne Anmeldung (wer am Computer sitzt, darf).
+Alles nur auf `127.0.0.1`, ohne Anmeldung (wer am Computer sitzt, darf). Damit keine fremde
+Webseite im selben Browser mitredet, lehnt der Server (`LocalOnly` in `server.py`) Anfragen mit
+anderem `Host` als `127.0.0.1`/`localhost` (DNS-Rebinding) und mit fremdem `Origin` ab, auch beim
+WebSocket (dort gilt kein CORS).
 
 | Route | Inhalt |
 |---|---|
@@ -149,9 +152,21 @@ Anführungszeichen abgelehnt. Die Prüfung läuft zweimal: ein PreToolUse-Hook l
 wenn eine Einstellung etwas automatisch erlauben würde), `can_use_tool` erlaubt nur Geprüftes.
 Rückfragen an das Kind gibt es nicht. Abgelehntes erscheint als roter Chip „nicht erlaubt“.
 Web, Subagenten und Notebooks sind ganz abgeschaltet, ein Gespräch hat höchstens 40 Schritte.
-Bei `uv run render` ist `--soundfont` gesperrt (sonst ließe sich eine Datei außerhalb lesen),
-bei `git commit` nur `-m`/`-q`, bei `git log|diff|show` keine Optionen, die Dateien schreiben
-oder externe Programme starten (`--output`, `--ext-diff`, `--textconv`).
+Bei `uv run render` sind nur Song-Namen, `songs/<name>.ly`, Muster ohne Ordner, `--open` und
+`--lufs` erlaubt (also kein `--soundfont`, auch nicht abgekürzt; `render` nimmt ohnehin keine
+abgekürzten Optionen mehr an). Bei `uv run check` nur `--no-download`, bei `git commit` nur
+`-m`/`-q`. Bei `git log|status|diff|show` gilt eine Positivliste harmloser Optionen; damit sind
+`--no-index` (liest beliebige Dateien), `--output`, `--ext-diff` und `--textconv` ausgeschlossen.
+Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch nicht in `{…,…}`.
+
+**Songs sind Programme.** In einer `.ly`-Datei startet `#(…)` oder `$…` Scheme-Code, und der kann
+Shell-Befehle ausführen. LilyPond hat seit 2.23.12 kein `-dsafe` mehr. Deshalb prüft
+`src/filmmusik/lysafe.py` jede Datei, bevor LilyPond sie sieht, in `uv run render` und in der
+Live-Vorschau: erlaubt sind nur Scheme-*Werte* (`##f`, `#1`, `#'sym`, `#'(a b)`, `#"text"`, `#UP`),
+abgelehnt werden `#(`, `` #` ``, `#,`, `#{`, `$`, `\include`, `\verbatim-file`, `\epsfile`,
+`\postscript` und Ausgabeumleitungen. Die Vorschau zeigt den Grund wie einen LilyPond-Fehler mit
+Zeile; Write/Edit im Chat lehnen solchen Inhalt schon vorher ab. Braucht ein Song wirklich
+Scheme-Code, rendert ihn ein Erwachsener von Hand mit LilyPond.
 Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`); wer sie ändert, testet sie direkt:
 
 ```bash
@@ -258,8 +273,9 @@ andere Bildschirmgrößen (gebaut für 1366 × 768 bis 1920 × 1080), Touch-Bedi
 - Pro Repo ein Studio starten. Ein zweites nimmt den nächsten freien Port, `check` kennt dann nur
   das zuletzt gestartete.
 - Es läuft immer nur ein Chat-Gespräch; zwei Browser-Tabs sehen dasselbe Gespräch.
-- Die Kindersicherung ist eine Positivliste für Werkzeuge, kein Inhaltsfilter: was Claude in
-  einen Song schreibt, regeln AGENTS.md und Claude selbst.
+- Die Kindersicherung ist eine Positivliste für Werkzeuge. Inhaltlich prüft sie nur, dass ein Song
+  keinen Code ausführt (`lysafe.py`); was musikalisch drinsteht, regeln AGENTS.md und Claude selbst.
+  `lysafe.py` ist eine Prüfung, keine Sandbox: Scheme-Werte wie `#red` werden noch nachgeschlagen.
 
 ## Bewusst nicht in v1
 

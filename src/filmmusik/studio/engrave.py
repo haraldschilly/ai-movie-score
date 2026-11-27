@@ -18,6 +18,7 @@ import shutil
 import time
 from pathlib import Path
 
+from .. import lysafe
 from ..render import run
 from ..tools import OUT, lilypond_exe, rel
 from . import midi
@@ -80,6 +81,20 @@ def engrave(song: Path) -> dict:
     tmp.mkdir(parents=True)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
+    try:
+        lysafe.check_file(song)
+    except lysafe.UnsafeLy as e:
+        # never hand this file to LilyPond; keep the last good score
+        shutil.rmtree(tmp, ignore_errors=True)
+        dest.mkdir(parents=True, exist_ok=True)
+        result = {
+            "name": name, "ok": False,
+            "errors": [{"file": song.name, "line": e.line, "col": e.col, "message": e.what}],
+            "warnings": [], "log": str(e), "seconds": 0.0, "source_mtime": source_mtime,
+            "engraved_at": time.time(), "has_score": (dest / "score.svg").exists(),
+        }
+        write_json(dest / "engrave.json", result)
+        return result
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
     r = run(
         [lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
