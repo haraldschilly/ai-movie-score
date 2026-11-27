@@ -11,9 +11,9 @@ where the Scheme part stops:
 
     ##t  ##f  ##true  ##false          booleans
     #1  #-2.5  #3/4                    numbers
-    #UP  #red  #center                 a name (looked up, not called)
+    #UP  #DOWN  #CENTER  #red          a few fixed constants (directions, colours)
     #"text"                            a string
-    #'center  #'(1 . 2)  #'(a "b" 3)   quoted names and flat/nested lists of those
+    #'center  #'(1 . 2)  #'(a "b" #t)  quoted names and flat/nested lists of those
 
 Everything else after `#` is refused (`#(`, `# (`, `#;`, `#|`, `##u8(`, `#'[` …),
 as are `$`, `\\include`, commands that read files (`\\verbatim-file`, `\\epsfile`,
@@ -33,7 +33,15 @@ from pathlib import Path
 _BLOCKED_COMMANDS = {
     "include", "verbatim-file", "epsfile", "image", "postscript", "bookOutputName", "bookOutputSuffix",
 }
-_BLOCKED_WORDS = ("output-filename", "output-suffix")
+# refused anywhere: as a word, in a name and inside a text
+_BLOCKED_WORDS = ("output-filename", "output-suffix", "bookOutputName", "bookOutputSuffix")
+# a bare name after # is looked up, and the value could be a function that an alias
+# then calls (foo = #bookOutputName  \foo "/elsewhere"); so only these plain values
+_BARE_NAMES = {
+    "UP", "DOWN", "LEFT", "RIGHT", "CENTER", "START", "STOP", "INF",
+    "black", "white", "red", "green", "blue", "cyan", "magenta", "yellow", "grey",
+    "darkred", "darkgreen", "darkblue", "darkcyan", "darkmagenta", "darkyellow",
+}
 # where Guile's reader ends a name or number
 _DELIMITERS = set(" \t\r\n\f()\";")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+\-*/<>=!?:.]*")
@@ -108,7 +116,8 @@ def check_source(src: str) -> None:
             else:
                 end = atom_end(i)
                 atom = src[i:end]
-                if not (atom == "." or _NAME.fullmatch(atom) or _NUMBER.fullmatch(atom)):
+                if not (atom in (".", "#t", "#f", "#true", "#false") or _NAME.fullmatch(atom)
+                        or _NUMBER.fullmatch(atom)):
                     fail(i, f"„{atom[:20]}“ ist in einer Scheme-Liste hier nicht erlaubt")
                 i = end
         fail(i, "Scheme-Liste ohne schließende Klammer")
@@ -135,8 +144,11 @@ def check_source(src: str) -> None:
             return end
         end = atom_end(j)
         token = src[j:end]
-        if token and (_NAME.fullmatch(token) or _NUMBER.fullmatch(token)):
+        if token in _BARE_NAMES or _NUMBER.fullmatch(token):
             return end
+        if _NAME.fullmatch(token):
+            fail(i, f"„#{token}“ ist hier nicht erlaubt (erlaubt: Zahlen, ##t/##f, #'name, "
+                    "#UP/#DOWN/#LEFT/#RIGHT/#CENTER, Farben wie #red)")
         fail(i, f"„#{nxt}“ startet Scheme-Code, das ist hier nicht erlaubt")
         return end
 
@@ -147,8 +159,8 @@ def check_source(src: str) -> None:
             end = src.find("%}", i + 2)
             i = n if end < 0 else end + 2
         elif c == "%":                                       # line comment
-            end = src.find("\n", i)
-            i = n if end < 0 else end + 1
+            m = re.compile(r"[\n\r]").search(src, i)     # LilyPond also ends it at a bare \r
+            i = n if m is None else m.end()
         elif c == '"':
             i = string_end(i)
         elif c == "$":

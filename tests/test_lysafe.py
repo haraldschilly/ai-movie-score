@@ -57,6 +57,11 @@ BLOCKED = {
     "output-filename spelled with an escape": '"\\x6futput-filename" = "/tmp/x"',
     "output-filename quoted": "x = #'output-filename",
     "unterminated string": '\\header { title = "oops }',
+    # third review
+    "carriage return ends a comment": '% hi\r#(system "x")',
+    "alias of bookOutputName": 'foo = #bookOutputName\n\\foo "/tmp/x"',
+    "unknown bare name": "x = #system",
+    "bookOutputName as a string": '\\header { title = "bookOutputName" }',
 }
 
 ALLOWED = {
@@ -68,6 +73,8 @@ ALLOWED = {
     "booleans long": "x = ##true y = ##false",
     "fraction": "x = #3/4",
     "nested list": "x = #'(a \"b\" (1 2) . c)",
+    "booleans in a list": "x = #'(#t #f 1)",
+    "directions and colours": "x = #UP y = #CENTER z = #darkblue",
     "code in a string": '\\header { title = "Kosten: 5$ #(nix) %{ x" }',
     "escaped quote in string": '\\header { title = "sagt \\"#(x)\\"" }',
     "code in comments": "% #(system \"x\")\n%{ $x \\include %}\nc'4",
@@ -128,6 +135,8 @@ ATTACKS = {
     "output-filename in paper": '\\paper { "output-filename" = "OUTSIDE" }',
     "output-filename word": "\\paper { output-filename = \"OUTSIDE\" }",
     "bookOutputName": '\\bookOutputName "OUTSIDE"',
+    "carriage return ends a comment": '% hi\r#(system "touch CANARY")',
+    "alias of bookOutputName": 'foo = #bookOutputName\n\\foo "OUTSIDE"',
 }
 
 

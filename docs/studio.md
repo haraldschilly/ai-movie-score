@@ -163,8 +163,10 @@ Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch n
 Shell-Befehle ausführen. LilyPond hat seit 2.23.12 kein `-dsafe` mehr. Deshalb prüft
 `src/filmmusik/lysafe.py` jede Datei, bevor LilyPond sie sieht, in `uv run render` und in der
 Live-Vorschau. Sie ist eine Positivliste: nach `#` sind nur Scheme-*Werte* erlaubt (`##t`/`##f`,
-`#1`, `#3/4`, `#UP`, `#"text"`, `#'sym`, `#'(a "b" 1)`), ohne Leerzeichen und so, dass sie genau
-dort enden, wo Guile sie enden lässt. Alles andere wird abgelehnt (`#(`, `# (`, `##;`, `#|`, `#'[` …),
+`#1`, `#3/4`, `#"text"`, `#'sym`, `#'(a "b" #t)`; als nackter Name nur Richtungen wie `#UP` und
+Farben wie `#red`, weil ein beliebiger Name eine Funktion sein kann, die ein Alias dann aufruft),
+ohne Leerzeichen und so, dass sie genau dort enden, wo Guile sie enden lässt. Ein `%`-Kommentar
+endet wie bei LilyPond auch an einem einzelnen `\r`. Alles andere wird abgelehnt (`#(`, `# (`, `##;`, `#|`, `#'[` …),
 ebenso `$`, `\include`, `\verbatim-file`, `\epsfile`, `\postscript` und Ausgabeumleitungen
 (`\bookOutputName`, `output-filename`, auch als `"output-filename"` geschrieben). `tests/test_lysafe.py`
 lässt jede Angriffsprobe zusätzlich durch das echte LilyPond laufen: was dort Code ausführt oder
