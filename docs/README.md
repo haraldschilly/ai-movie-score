@@ -1,0 +1,9 @@
+# Hintergrund-Doku
+
+Notizen aus der Ideenphase (Claude-Chat, Nov. 2026). Sie erklären, *warum* das Repo so
+aufgebaut ist. Für die Bedienung reicht das [README](../README.md), für Claude [AGENTS.md](../AGENTS.md).
+
+- [entscheidungen.md](entscheidungen.md): welche Werkzeuge verglichen wurden und warum LilyPond → MIDI → FluidSynth
+- [mastering.md](mastering.md): Lautheit, Limiter, Ausgabeformat für den Video-Editor
+- [strudel.md](strudel.md): die Alternative für elektronische, loop-lastige Musik
+- [grenzen-und-offenes.md](grenzen-und-offenes.md): was nicht geht, offene Punkte, Ideen

@@ -61,3 +61,8 @@ Die `.ly`-Dateien lassen sich mit dem Paket
 ```
 
 Alternativ das erzeugte PDF mit `\includegraphics` einbinden.
+
+## Hintergrund
+
+Warum das Repo so aufgebaut ist (Werkzeugvergleich, Mastering, Strudel als Alternative,
+offene Punkte): siehe [docs/](docs/README.md).
