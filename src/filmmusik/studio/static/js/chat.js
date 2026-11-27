@@ -1,0 +1,297 @@
+// Communication panel: chat with Claude, streamed live. Tool calls show up as
+// LCARS status chips ("NOTEN SCHREIBEN · ABENTEUER"), not as raw commands.
+// Context chips (current song, clicked note, mixer settings) travel with the message.
+
+import { currentSong, emit, on, send, state } from "./core.js";
+import { describeMix } from "./mixer.js";
+import { blip } from "./sfx.js";
+import { $, el, upper } from "./ui.js";
+
+const QUICK = [
+  { label: "Schneller", text: "Mach den Song etwas schneller." },
+  { label: "Langsamer", text: "Mach den Song etwas langsamer." },
+  { label: "Gruseliger", text: "Mach den Song gruseliger." },
+  { label: "Fröhlicher", text: "Mach den Song fröhlicher." },
+  { label: "Lauter Schluss", text: "Lass den Song am Ende lauter und größer werden." },
+  { label: "Neuer Song", text: "Neuer Song: ", draft: true },
+];
+
+let log;
+let live = null;        // the bubble that is filling right now
+let liveText = "";
+let context = null;     // {kind, label, loc} from the score / code
+let mixContext = null;  // text from the mixer
+
+// --- tiny, safe markdown: **bold**, `code`, line breaks, "- " lists ---------------
+function inline(text) {
+  const out = [];
+  const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const t = m[0];
+    out.push(t.startsWith("**") ? el("strong", {}, t.slice(2, -2)) : el("code", {}, t.slice(1, -1)));
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function markdown(text) {
+  const box = el("div.md");
+  let list = null;
+  for (const raw of text.replace(/\r/g, "").split("\n")) {
+    const line = raw.replace(/^#+\s*/, "");
+    const item = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
+    if (item) {
+      if (!list) box.append((list = el("ul")));
+      list.append(el("li", {}, ...inline(item[1])));
+      continue;
+    }
+    list = null;
+    if (line.trim()) box.append(el("p", {}, ...inline(line)));
+  }
+  return box;
+}
+
+// --- entries -------------------------------------------------------------------------
+function bubble(entry) {
+  if (entry.role === "tool") return chip(entry);
+  if (entry.role === "status") return el("div.chat-status", { "data-id": entry.id }, upper(entry.text));
+  if (entry.role === "error") {
+    return el(
+      "div.chat-entry.error",
+      { "data-id": entry.id },
+      el("span.who", {}, "Hinweis"),
+      el("div.body", {}, markdown(entry.text), entry.detail ? el("div.eng-only.detail", {}, entry.detail) : null),
+    );
+  }
+  const mine = entry.role === "user";
+  return el(
+    `div.chat-entry.${mine ? "user" : "claude"}`,
+    { "data-id": entry.id },
+    el("span.who", {}, mine ? "Du" : "Claude"),
+    el("div.body", {}, mine ? el("p", {}, entry.text) : markdown(entry.text), entry.context ? el("span.chip.ctx", {}, upper(entry.context)) : null),
+  );
+}
+
+function chip(entry) {
+  const node = el(
+    `div.chat-tool.${entry.status}`,
+    { "data-id": entry.id, "data-tool": entry.tool_id, "data-kind": entry.kind },
+    el("i.led"),
+    el("span.label", {}, upper(entry.label)),
+    entry.detail ? el("span.detail", {}, upper(entry.detail)) : null,
+    el("span.state", {}, { run: "läuft", ok: "fertig", error: "Fehler", blocked: "nicht erlaubt" }[entry.status] || ""),
+  );
+  return node;
+}
+
+function scrollDown(force = false) {
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  if (force || nearBottom) log.scrollTop = log.scrollHeight;
+}
+
+function append(node) {
+  log.querySelector(".standby, .chat-welcome")?.remove();
+  log.append(node);
+  scrollDown(true);
+}
+
+function renderHistory(history) {
+  log.replaceChildren();
+  live = null;
+  if (!history?.length) {
+    log.append(
+      el(
+        "div.chat-welcome",
+        {},
+        el("span.num", {}, "01"),
+        el("p", {}, "Erzähl Claude, was in deiner Szene passiert und wie lang sie ist."),
+        el("p.hint", {}, "Zum Beispiel: „20 Sekunden gruselige Musik, jemand schleicht durch einen dunklen Keller.“"),
+      ),
+    );
+    return;
+  }
+  for (const e of history) log.append(bubble(e));
+  scrollDown(true);
+}
+
+// --- input -----------------------------------------------------------------------------
+function renderContext() {
+  const box = $("#chat-context");
+  const s = currentSong();
+  const chips = [];
+  if (s) chips.push(el("span.chip.song", { "data-tip": "Dieser Song ist gerade offen. Claude weiß das." }, `Song · ${upper(s.title)}`));
+  if (context) {
+    chips.push(
+      el(
+        "button.chip.ctx",
+        { "data-tip": "Bezug: Claude weiß, worauf du geklickt hast. Klick = entfernen.", onclick: () => ((context = null), renderContext()) },
+        `${upper(context.label)} ✕`,
+      ),
+    );
+  }
+  if (mixContext) {
+    chips.push(el("button.chip.mix", { "data-tip": "Mischpult-Einstellungen gehen mit. Klick = entfernen.", onclick: () => ((mixContext = null), renderContext()) }, "Mischpult ✕"));
+  }
+  box.replaceChildren(...chips);
+}
+
+function renderControls() {
+  const c = state.chat || {};
+  const online = state.connected && c.available;
+  const text = $("#chat-text");
+  text.disabled = !online;
+  text.placeholder = !online ? "Kommunikation nicht verbunden" : c.busy ? "Claude arbeitet …" : "Nachricht an Claude";
+  $("#chat-send").setAttribute("aria-disabled", String(!online || c.busy));
+  $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
+  $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
+  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(!online || c.busy));
+  const st = $("#chat-state");
+  st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : "BEREIT";
+  st.classList.toggle("blink", Boolean(c.busy));
+  $("#arm-link").textContent = state.connected ? (c.busy ? "Sende" : "Link 1") : "Link 0";
+  document.body.classList.toggle("chat-busy", Boolean(c.busy));
+}
+
+function submit(text) {
+  const c = state.chat || {};
+  text = (text ?? $("#chat-text").value).trim();
+  if (!text || c.busy || !c.available) return;
+  const ctx = { song: state.current, label: context?.label, mix: mixContext };
+  if (!send({ type: "chat.send", text, context: ctx })) return;
+  blip("send");
+  $("#chat-text").value = "";
+  context = null;
+  mixContext = null;
+  renderContext();
+}
+
+function draft(text, focusEnd = true) {
+  const t = $("#chat-text");
+  t.value = text;
+  t.focus();
+  if (focusEnd) t.setSelectionRange(text.length, text.length);
+}
+
+export function initChat() {
+  log = $("#chat-log");
+
+  $("#chat-quick").replaceChildren(
+    ...QUICK.map((q) =>
+      el(
+        "button.pill",
+        {
+          type: "button",
+          "data-tip": q.draft ? "Beschreib Claude deine neue Szene." : `Schickt an Claude: „${q.text}“`,
+          onclick: () => {
+            if (q.draft) return draft(q.text);
+            submit(q.text);
+          },
+        },
+        q.label,
+      ),
+    ),
+  );
+
+  $("#chat-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    submit();
+  });
+  $("#chat-text").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  });
+  $("#btn-stop").addEventListener("click", () => {
+    if (!state.chat?.busy) return;
+    blip("alert");
+    send({ type: "chat.stop" });
+  });
+  $("#btn-newchat").addEventListener("click", () => {
+    if (state.chat?.busy) return;
+    blip("toggle");
+    send({ type: "chat.reset" });
+  });
+
+  // --- server events ---
+  on("chat:state", (c) => {
+    renderControls();
+    if (c?.history) renderHistory(c.history);
+  });
+  on("ws:chat_state", (m) => {
+    const hadHistory = state.chat?.history?.length;
+    state.chat = m.chat;
+    emit("chat:state-lite", m.chat);
+    renderControls();
+    if (!m.chat.history.length && hadHistory) renderHistory([]);
+  });
+  on("ws:chat_delta", (m) => {
+    if (!live) {
+      live = el("div.chat-entry.claude.live", {}, el("span.who", {}, "Claude"), el("div.body", {}, el("div.md")));
+      liveText = "";
+      append(live);
+    }
+    liveText += m.text;
+    live.querySelector(".body").replaceChildren(markdown(liveText));
+    scrollDown();
+  });
+  on("ws:chat_message", (m) => {
+    if (log.querySelector(`[data-id="${m.entry.id}"]`)) return;
+    const node = bubble(m.entry);
+    if (m.replaces_stream && live) {
+      live.replaceWith(node);
+      live = null;
+      scrollDown();
+      return;
+    }
+    live = null;
+    append(node);
+    if (m.entry.role === "assistant") blip("tap");
+    if (m.entry.role === "error") blip("alert");
+  });
+  on("ws:chat_tool", (m) => {
+    live = null;
+    const existing = log.querySelector(`[data-id="${m.entry.id}"]`);
+    const node = chip(m.entry);
+    if (existing) existing.replaceWith(node);
+    else append(node);
+  });
+  on("ws:chat_done", (m) => {
+    live = null;
+    if (m.ok !== false && state.prefs.engineer && m.cost != null) {
+      append(el("div.chat-status.eng-only", {}, `${m.seconds} S · ${m.turns} SCHRITTE · ${m.cost.toFixed(3)} $`));
+    }
+    blip(m.ok === false ? "alert" : "done");
+  });
+  on("ws:chat_error", (m) => {
+    append(el("div.chat-status.warn", {}, upper(m.message)));
+    blip("alert");
+  });
+  on("link", renderControls);
+
+  // --- context from other panels ---
+  on("context", (c) => {
+    context = c;
+    renderContext();
+  });
+  on("chat:draft", ({ text }) => draft(text));
+  on("chat:mix", () => {
+    const parts = describeMix();
+    if (!parts.length) {
+      append(el("div.chat-status.warn", {}, "Stell erst am Mischpult etwas ein (leiser, stumm, links …)."));
+      return;
+    }
+    mixContext = parts.join(", ");
+    renderContext();
+    draft(`Bitte übernimm meine Mischung in die Noten: ${mixContext}.`);
+  });
+  on("song:select", () => {
+    context = null;
+    renderContext();
+  });
+  renderContext();
+  renderControls();
+}

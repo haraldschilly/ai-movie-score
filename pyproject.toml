@@ -9,11 +9,15 @@ license-files = ["LICENSE", "LICENSE-CC-BY-4.0.txt"]
 dependencies = [
     "lilypond>=2.24",        # LilyPond-Binaries für Mac, Windows, Linux
     "imageio-ffmpeg>=0.5",   # ffmpeg-Binary für Mac, Windows, Linux
+    "starlette>=1.10.0",         # Studio: Webserver
+    "uvicorn[standard]>=0.54.0", # Studio: Webserver (mit WebSockets)
+    "claude-agent-sdk>=0.2.189",
 ]
 
 [project.scripts]
 render = "filmmusik.render:main"
 check = "filmmusik.check:main"
+studio = "filmmusik.studio.server:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -21,3 +25,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/filmmusik"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

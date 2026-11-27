@@ -27,6 +27,22 @@ jeweils mit dem Prompt, aus dem sie entstanden sind (`.txt`).
    Oder öffne die `.ly`-Datei in `songs/` und probier selbst etwas aus. Die Kommentare
    (Zeilen mit `%`) erklären, was wo ist.
 
+## Das Studio „Klangbrücke“
+
+![Klangbrücke](docs/studio.jpg)
+
+Eine Studio-Oberfläche im Browser, im Look eines Raumschiff-Computers: Partitur, Code, Spuren,
+Mischpult und Player zeigen live, was gerade entsteht, und rechts kann man direkt mit Claude
+schreiben. Starten per Doppelklick auf **`Studio starten`** (`.cmd` für Windows, `.command` für
+macOS, `studio-starten.sh` für Linux) oder mit `uv run studio`.
+
+- Klick auf eine Note in der Partitur zeigt die passende Zeile im Code (und umgekehrt).
+- LIVE spielt die Noten sofort ab, mit Mischpult (leiser, stumm, solo, links/rechts).
+  MP3 spielt die fertige Datei für den Film.
+- Claude-Chat mit Kindersicherung: Claude darf dort nur Songs schreiben und rendern.
+
+Mehr dazu: [docs/studio.md](docs/studio.md).
+
 ## Für Erwachsene: Einrichtung
 
 Einmal pro Computer, ca. 10 Minuten. Das meiste erledigt Claude beim ersten „Hallo“ selbst.
@@ -48,6 +64,7 @@ Selbst prüfen oder ohne Claude rendern (in einem Terminal im Repo-Ordner):
 uv run check                 # ist alles da? lädt fehlende Teile
 uv run render                # alle Songs
 uv run render band --open    # songs/band.ly rendern und abspielen
+uv run studio                # Studio-Oberfläche im Browser
 ```
 
 uv von Hand installieren: Windows (PowerShell)
@@ -65,7 +82,9 @@ macOS/Linux `curl -LsSf https://astral.sh/uv/install.sh | sh`.
 ## Noten in LaTeX
 
 Die `.ly`-Dateien lassen sich mit dem Paket
-[`lyluatex`](https://ctan.org/pkg/lyluatex) direkt einbinden (mit `lualatex` kompilieren):
+[`lyluatex`](https://ctan.org/pkg/lyluatex) direkt einbinden (mit `lualatex` kompilieren).
+Achtung: Dabei ruft LaTeX LilyPond ohne die Sicherheitsprüfung von `render` auf (`lysafe.py`);
+nur für Songs verwenden, denen du vertraust (z. B. selbst geschriebene oder geprüfte):
 
 ```latex
 \usepackage{lyluatex}

@@ -10,8 +10,10 @@ then a list of existing songs. Exit code 0 = ready to render.
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import sys
+import urllib.request
 
 from .tools import (
     OUT,
@@ -24,6 +26,19 @@ from .tools import (
     setup_console,
     soundfont,
 )
+
+
+def studio_line() -> str:
+    """Is the Klangbrücke studio running? (server.json + a quick request, no PID tricks)"""
+    try:
+        info = json.loads((OUT / ".studio" / "server.json").read_text(encoding="utf-8"))
+        with urllib.request.urlopen(info["url"] + "api/state", timeout=0.7) as r:
+            if r.status == 200:
+                return (f"Studio: läuft auf {info['url']} – dort sieht und hört man alles live, "
+                        "also `uv run render <name>` ohne --open")
+    except Exception:  # noqa: BLE001 - not running, stale file or no network stack
+        pass
+    return "Studio: aus (starten mit `uv run studio` oder Doppelklick auf „Studio starten“)"
 
 
 def main() -> None:
@@ -52,6 +67,7 @@ def main() -> None:
     print(f"\nSongs in {rel(SONGS)}/: " + (", ".join(s.stem for s in songs) or "noch keine"))
     done = [s.stem for s in songs if (OUT / f"{s.stem}.mp3").exists()]
     print(f"Fertige MP3s in {rel(OUT)}/: " + (", ".join(done) or "noch keine"))
+    print(studio_line())
     print("\nBEREIT: `uv run render <name>`" if ok else "\nNOCH NICHT BEREIT: siehe [FEHLT] oben.")
     sys.exit(0 if ok else 1)
 

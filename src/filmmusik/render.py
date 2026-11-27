@@ -15,12 +15,17 @@ Pipeline per song:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import os
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
+from .lysafe import UnsafeLy, check_file
 from .tools import (
     OUT,
     ROOT,
@@ -70,6 +75,7 @@ def resolve_songs(args: list[str]) -> list[Path]:
     for a in args:
         if any(c in a for c in "*?["):
             hits = sorted(Path(p) for p in glob.glob(a)) or sorted(SONGS.glob(Path(a).name))
+            hits = [h for h in hits if h.is_file() and h.suffix == ".ly"]  # `*` must not render README.md
             if not hits:
                 raise SongError(f"Nichts gefunden für {a}")
             out += hits
@@ -83,14 +89,86 @@ def resolve_songs(args: list[str]) -> list[Path]:
     return [p.resolve() for p in out]
 
 
+# PDF straight from Cairo instead of PostScript + Ghostscript: LilyPond runs Ghostscript with
+# -dNOSAFER, so any text that reaches the PostScript unescaped could read and write files.
+# No point-and-click links either: they hold the absolute path of the song (home folder,
+# on Windows the user name), which kids would pass on with every PDF.
+LILYPOND_PDF = ["-dbackend=cairo", "--pdf", "-dno-point-and-click"]
+
+LOCK_WAIT = 300  # seconds a second render of the same song waits for the first
+LOCK_STALE = 900  # a lock older than this is left over from a killed render
+
+
+def _lock_is_stale(lock: Path) -> bool:
+    try:
+        if time.time() - lock.stat().st_mtime > LOCK_STALE:
+            return True
+        pid = int(lock.read_text(encoding="ascii").strip() or "0")
+    except (OSError, ValueError):
+        return False  # being written right now; look again in a moment
+    if os.name == "nt" or pid <= 0:
+        return False  # on Windows os.kill(pid, 0) would terminate the process: rely on the age
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+@contextlib.contextmanager
+def song_lock(name: str) -> Iterator[None]:
+    """One render per song at a time.
+
+    The studio's MASTER ERSTELLEN and Claude's `uv run render` may start the same song
+    together; both would write and delete output/<name>.wav and .midi. The second waits.
+    """
+    OUT.mkdir(exist_ok=True)
+    lock = OUT / f".{name}.lock"
+    deadline = time.monotonic() + LOCK_WAIT
+    told = False
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if _lock_is_stale(lock):
+                lock.unlink(missing_ok=True)
+                continue
+            if time.monotonic() > deadline:
+                raise SongError(f"{name} wird schon gerendert (oder {rel(lock)} ist übrig geblieben).") from None
+            if not told:
+                print("  wartet: dieser Song wird gerade schon gerendert …", flush=True)
+                told = True
+            time.sleep(0.5)
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def render(song: Path, sf: Path, lufs: float) -> Path:
     OUT.mkdir(exist_ok=True)
+    print(f"\n♪ {rel(song)}", flush=True)
+    with song_lock(song.stem):
+        return _render(song, sf, lufs)
+
+
+def _render(song: Path, sf: Path, lufs: float) -> Path:
     name = song.stem
     base = f"output/{name}"
-    print(f"\n♪ {rel(song)}", flush=True)
+
+    # 0) Sicherheit: kein Scheme-Code, kein \include (LilyPond hat kein -dsafe mehr)
+    try:
+        check_file(song)
+    except UnsafeLy as e:
+        raise SongError(f"{rel(song)}: {e}") from None
 
     # 1) Noten (PDF) + MIDI
-    r = run([lilypond_exe(), "--loglevel=WARN", "-o", base, song], check=False,
+    r = run([lilypond_exe(), *LILYPOND_PDF, "--loglevel=WARN", "-o", base, song], check=False,
             capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.stderr.strip():
         print(r.stderr.strip())
@@ -129,7 +207,7 @@ def render(song: Path, sf: Path, lufs: float) -> Path:
 
 def main() -> None:
     setup_console()
-    ap = argparse.ArgumentParser(description="LilyPond-Song -> Noten (PDF) + MP3")
+    ap = argparse.ArgumentParser(description="LilyPond-Song -> Noten (PDF) + MP3", allow_abbrev=False)
     ap.add_argument("songs", nargs="*", help="Songs (Name, Datei oder Muster); leer = alle")
     ap.add_argument("--soundfont", type=Path, help="eigene .sf2-Datei")
     ap.add_argument("--lufs", type=float, default=-16.0, help="Ziel-Lautheit (Standard -16)")

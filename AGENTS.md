@@ -43,6 +43,22 @@ Egal, was die erste Nachricht ist (auch nur „hallo“ oder gleich ein Musikwun
    (fertige MP3s der Beispiele liegen in `examples/`).
 4. War die erste Nachricht schon ein Wunsch, leg direkt los (Ablauf unten), ohne Begrüßungsrede.
 
+## Studio „Klangbrücke“
+
+Es gibt eine Studio-Oberfläche im Browser (`uv run studio` oder Doppelklick auf `Studio starten`).
+Sie zeigt Partitur, Code, Spuren und Mischpult und spielt jede gespeicherte `.ly`-Datei sofort ab.
+Rechts hat sie ein eigenes Chatfenster mit Claude.
+
+- `uv run check` sagt in der Zeile `Studio:`, ob es läuft.
+- **Läuft es:** rendere ohne `--open` und sag dem Kind: „Schau ins Studio, da siehst und hörst du
+  es schon.“ Die MP3 für den Film machst du trotzdem mit `uv run render <name>`.
+- **Läuft es nicht:** du kannst es einmal anbieten („Soll ich das Studio öffnen? Da siehst du die
+  Noten und kannst selbst mischen.“). Starten per Doppelklick auf die Startdatei oder mit
+  `uv run studio` im Hintergrund (es öffnet den Browser selbst). Sonst wie gewohnt mit `--open`.
+- Beginnt eine Nachricht mit `[Studio: …]`, kommt sie aus dem Studio-Chat. Die Zeile sagt dir,
+  welcher Song offen ist und worauf das Kind geklickt hat. Dort sind nur bestimmte Befehle erlaubt
+  (siehe `docs/studio.md`); wird etwas abgelehnt, versuch es nicht anders.
+
 ## Ablauf für ein Stück
 
 1. **Kurz nachfragen**, wenn etwas fehlt. Höchstens 2 Fragen auf einmal, mit Vorschlägen zum Auswählen:
@@ -135,6 +151,8 @@ Schlagzeug), `romantik.ly` (Tonartwechsel, Tempowechsel), `messer.ly` (Horror, T
 - Dynamik nie *innerhalb* von `\repeat unfold` schreiben, sonst steht sie bei jeder
   Wiederholung im Notenbild. Besser: `c8\f \repeat unfold 7 c8`.
 - Höchstens ca. 6 Stimmen. Lieber wenige, die gut klingen.
+- **Kein Scheme-Code:** `#(…)`, `$…`, `\include` und Ähnliches lehnt `render` aus Sicherheitsgründen
+  ab. Erlaubt sind Werte wie `##f`, `#1`, `#UP`, `#'(1 . 2)`.
 
 ### Gut klingende `midiInstrument`-Namen (General MIDI)
 
@@ -166,8 +184,14 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
   - `uv run check [--no-download]`: Einrichtung prüfen und fehlende Teile laden. Exit-Code 0 = bereit.
   - `uv run render [songs …] [--open] [--soundfont PATH] [--lufs -16]`: Songs als Name (`band`),
     Datei (`songs/band.ly`) oder Muster; ohne Angabe alle.
+  - `uv run pytest`: Tests (ca. 5 s). Prüft jeden Song (Regeln oben, LilyPond ohne Warnungen,
+    kein Scheme-Code) und die Sicherheitsregeln (`lysafe.py`, Chat-Positivliste, Server).
+    Nach einem neuen Song oder einer Änderung an `src/` laufen lassen.
+    GitHub führt sie bei jedem Push auf `main` und in jedem PR aus (`.github/workflows/tests.yml`).
+  - `uv run studio [--port 8765] [--no-browser]`: Studio-Oberfläche „Klangbrücke“ (nur 127.0.0.1).
 - Code: `src/filmmusik/tools.py` (Programme finden/laden, Repo-Pfade), `render.py` (Pipeline),
-  `check.py`. Ablauf: LilyPond → PDF + MIDI → FluidSynth (SoundFont, 48 kHz) → ffmpeg: Stille am
+  `check.py`, `studio/` (Studio: Server, Vorschau, Chat, Oberfläche in `studio/static/`;
+  Vendor-Bundles neu bauen in `web-vendor/`, siehe `docs/studio.md`). Ablauf: LilyPond → PDF + MIDI → FluidSynth (SoundFont, 48 kHz) → ffmpeg: Stille am
   Ende kürzen, Lautheit messen (EBU R128), auf −16 LUFS anheben, Limiter bei ca. −2 dBFS → MP3
   192 kbit/s. Details: `docs/mastering.md`.
 - LilyPond und ffmpeg kommen als pip-Pakete (`lilypond`, `imageio-ffmpeg`). FluidSynth: Windows
@@ -178,4 +202,4 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen.
   `examples/` enthält fertige MP3/PDF der Beispielsongs plus den Prompt dazu (`<name>.txt`), als Demo
   zum Reinhören ohne Einrichtung. Dort nur auf ausdrücklichen Wunsch eines Erwachsenen etwas ändern.
-- Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Strudel, KI-Musikgeneratoren).
+- Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Studio, Strudel, KI-Musikgeneratoren).

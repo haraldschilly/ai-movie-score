@@ -1,0 +1,32 @@
+# Tests (uv run pytest) für jeden Push auf main und jeden Pull Request.
+# Nur Linux. Ein neuer Commit bricht den laufenden Test für denselben Branch/PR ab,
+# geprüft wird also immer der neueste Stand.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0  # no moving major tag after v7
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Abhängigkeiten (LilyPond, ffmpeg, pytest …)
+        run: uv sync --locked
+      - name: Tests
+        run: uv run pytest -v

@@ -1,0 +1,20 @@
+{
+  "name": "klangbruecke-vendor",
+  "private": true,
+  "description": "Baut die Browser-Bibliotheken für das Studio nach src/filmmusik/studio/static/vendor/ (nur für Maintainer, Kinder brauchen kein Node).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@fontsource-variable/antonio": "^5.3.0",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.28.2",
+    "spessasynth_lib": "^4.4.10"
+  }
+}
