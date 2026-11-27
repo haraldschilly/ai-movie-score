@@ -59,7 +59,8 @@ Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Ent
 
 | Datei (`src/filmmusik/studio/`) | Aufgabe |
 |---|---|
-| `server.py` | Starlette + uvicorn, Routen, WebSocket, `output/.studio/server.json` |
+| `server.py` | Starlette + uvicorn, Routen, WebSocket, `output/.studio/server.json`, Script `studio` |
+| `hub.py` | verteilt Ereignisse an alle offenen Browser-Tabs (eine Queue pro WebSocket) |
 | `watch.py` | Polling auf `songs/*.ly` und `output/*.mp3` (0,5 s), Vorschau nacheinander setzen |
 | `engrave.py` | LilyPond-Vorschau (SVG mit `textedit://`-Links pro Note + MIDI), Fehler mit Zeile/Spalte |
 | `midi.py` | kleiner MIDI-Parser: Tempo- und Taktkarte, Noten pro Spur in Sekunden |
@@ -67,7 +68,7 @@ Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Ent
 | `library.py` | Songliste, Zusammenfassungen, Systemstatus |
 | `master.py` | „Master erstellen“ als Unterprozess, Protokoll zeilenweise an die Oberfläche |
 | `chat.py` | Claude Agent SDK mit Kindersicherung |
-| `static/` | Oberfläche (`index.html`, `css/`, `js/`, `fonts/`, `vendor/`) |
+| `static/` | Oberfläche (`index.html`, `css/`, `js/`, `fonts/`, `vendor/`), siehe unten |
 
 Die Vorschau (ein paar Sekunden) ist vom Mastern getrennt. Partitur und Mischpult sind also
 sofort aktuell; die MP3 entsteht nur auf Wunsch. Alles Studio-Interne liegt in `output/.studio/`
@@ -76,6 +77,58 @@ sofort aktuell; die MP3 entsteht nur auf Wunsch. Alles Studio-Interne liegt in `
 Speichern aus dem Code-Editor prüft die Änderungszeit: Hat Claude die Datei inzwischen geändert,
 fragt das Studio „Neue Version laden“ oder „Meine behalten“. Ungespeicherte Entwürfe bleiben pro
 Song erhalten.
+
+### Oberfläche (`static/`)
+
+Reine ES-Module ohne Build-Schritt: Änderungen an `js/` und `css/` sind nach einem Neuladen
+im Browser sichtbar (der Server schickt `Cache-Control: no-cache`). Python-Änderungen brauchen
+einen Neustart von `uv run studio`.
+
+| Datei | Aufgabe |
+|---|---|
+| `index.html` | LCARS-Raster: Kopfreihe, Arme, Songliste, Bühne, Konsole, Mischpult, Kommunikation, Ticker |
+| `css/lcars.css` | Design-Tokens (zwei Paletten), Elbows, Pills, Blöcke, Raster |
+| `css/panels.css` | Partitur, Code, Spuren, Mischpult, Transport-Rad, Chat |
+| `js/app.js` | Einstieg: verbindet sich mit dem Server und startet alle Panels |
+| `js/core.js` | gemeinsamer Zustand, Ereignis-Bus (`on`/`emit`), HTTP-Helfer, WebSocket mit Reconnect |
+| `js/ui.js` | DOM-Helfer `el()`, Zahlenformate, Tooltips, Instrumentfarben |
+| `js/bridge.js` | Kopfreihe, LEDs, Titel, „Master erstellen“, Fehlerbanner, Schalter im linken Arm, Folgen-Modus |
+| `js/songlist.js` | Songliste |
+| `js/score.js` | Partitur-SVG, Klick auf Note → Code, Zoom, „Code daneben“ |
+| `js/lyinfo.js` | Position in der `.ly` → Stimme, Instrument, Takt („Takt 6 · Flöte · Zeile 26“) |
+| `js/editor.js` | CodeMirror mit LilyPond-Farben, Fehlerzeilen, Speichern mit Konfliktschutz, Entwürfe |
+| `js/audio.js` | gemeinsamer AudioContext, Master-Bus, Pegelmessung |
+| `js/player.js` | Wiedergabe LIVE (SpessaSynth) und MP3 (`<audio>`), Position in Takt/Schlag |
+| `js/transport.js` | Transport-Rad und LCD, Tastatur |
+| `js/mixer.js` | Mischpult pro Song, Pegel pro MIDI-Kanal, „An Claude“ |
+| `js/tracks.js` | Spuren: Pianoroll pro Instrument, MP3-Wellenform, Abspielkopf |
+| `js/analysis.js` | Spektrum in der Kopfreihe |
+| `js/ticker.js` | Fußzeile: Songdaten, Render-Protokoll, gespielte Noten |
+| `js/chat.js` | Chat: Verlauf, Streaming, Status-Chips, Bezugs-Chips, Schnell-Knöpfe |
+| `js/sfx.js` | eigene Bedientöne per Oszillator |
+
+### Schnittstelle zwischen Server und Browser
+
+Alles nur auf `127.0.0.1`, ohne Anmeldung (wer am Computer sitzt, darf).
+
+| Route | Inhalt |
+|---|---|
+| `GET /api/state` | Startzustand: Systemstatus, Songs, laufende Vorschau/Master, Chat |
+| `GET /api/songs` | Songliste mit Zusammenfassung |
+| `GET /api/songs/{name}` | Zusammenfassung + Quelltext |
+| `PUT /api/songs/{name}` | Speichern `{source, mtime}`; `409` mit aktueller Fassung, wenn die Datei inzwischen geändert wurde |
+| `GET /api/songs/{name}/notes` | `notes.json`: Tempo- und Taktkarte, Spuren mit Noten in Sekunden |
+| `GET /api/songs/{name}/score.svg`, `…/score.midi` | Vorschau aus `output/.studio/<name>/` |
+| `GET /api/songs/{name}/master.mp3` | `output/<name>.mp3` |
+| `POST /api/songs/{name}/master` | „Master erstellen“ starten (`202`, oder `409` wenn schon läuft) |
+| `GET /soundfont.sf2` | der SoundFont für LIVE (ein Tag im Browser-Cache) |
+| `WS /ws` | Ereignisse (siehe unten) und Chat |
+
+WebSocket, Server → Browser: `hello` (wie `/api/state`), `status`, `song_added`, `song_removed`,
+`song_changed`, `engrave_started`, `song_updated` (Vorschau fertig oder Fehler mit Zeile/Spalte),
+`master_started`, `master_log`, `master_done`, `master_updated`, `chat_state`, `chat_delta`,
+`chat_message`, `chat_tool`, `chat_done`, `chat_error`, `pong`.
+Browser → Server: `chat.send {text, context}`, `chat.stop`, `chat.reset`, `ping`.
 
 ## Chat und Kindersicherung
 
@@ -86,8 +139,8 @@ Song, angeklickter Note und Mischpult).
 
 Erlaubt ist nur:
 
-- Lesen und Suchen im Repo,
-- Schreiben von `songs/<name>.ly` (klein, ohne Umlaute und Leerzeichen),
+- Lesen und Suchen im Repo (Read, Glob, Grep; Pfade außerhalb werden abgelehnt),
+- Schreiben von `songs/<name>.ly` (Write, Edit; klein, ohne Umlaute und Leerzeichen),
 - `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m …`,
   `git log|status|diff|show …`, auch mit `&&` verkettet und mit `cd` in den Repo-Ordner.
 
@@ -95,6 +148,16 @@ Pipes, Umleitungen, `;`, `$(…)`, Backticks und Hintergrund-`&` werden außerha
 Anführungszeichen abgelehnt. Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch,
 wenn eine Einstellung etwas automatisch erlauben würde), `can_use_tool` erlaubt nur Geprüftes.
 Rückfragen an das Kind gibt es nicht. Abgelehntes erscheint als roter Chip „nicht erlaubt“.
+Web, Subagenten und Notebooks sind ganz abgeschaltet, ein Gespräch hat höchstens 40 Schritte.
+Bei `uv run render` ist `--soundfont` gesperrt (sonst ließe sich eine Datei außerhalb lesen),
+bei `git commit` nur `-m`/`-q`, bei `git log|diff|show` keine Optionen, die Dateien schreiben
+oder externe Programme starten (`--output`, `--ext-diff`, `--textconv`).
+Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`); wer sie ändert, testet sie direkt:
+
+```bash
+uv run python -c "from filmmusik.studio.chat import bash_allowed as b; print(b('uv run render band && git add songs/band.ly'), b('ls ~'))"
+# True False
+```
 
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neu“ beginnt ein frisches Gespräch,
 „Stopp“ unterbricht Claude. Modell wählbar über die Umgebungsvariable `STUDIO_MODEL`.
@@ -128,6 +191,75 @@ cd web-vendor
 npm install
 node build.mjs
 ```
+
+## Entscheidungen
+
+- **Starlette + uvicorn** statt Flask/FastAPI: klein, asynchron (WebSocket, Unterprozesse,
+  Agent SDK in einer Schleife), keine Vorlagen-Engine nötig.
+- **Polling statt watchfiles:** keine native Abhängigkeit, läuft auch in Cloud-Ordnern und auf
+  Netzlaufwerken unter Windows. Bei einer Handvoll Dateien kostet es nichts.
+- **Vorschau getrennt vom Mastern:** `lilypond --svg` braucht ein paar Sekunden, FluidSynth +
+  ffmpeg deutlich länger. So reagiert das Studio sofort; die CLI `render` bleibt unverändert.
+- **SVG statt PDF** für die Partitur: LilyPond schreibt pro Note einen `textedit://`-Link mit
+  Zeile und Spalte, darauf baut die Verbindung Partitur ↔ Code.
+- **SpessaSynth im Browser** statt Audio vom Server: Mischpult, Solo und Tempo wirken sofort,
+  und es ist derselbe SoundFont wie beim Mastern. Pro MIDI-Kanal gibt es einen eigenen Ausgang,
+  daraus kommen die echten Pegel.
+- **Kein Build-Schritt für Kinder:** eigener Code als ES-Module, fremde Bibliotheken fertig
+  gebaut in `static/vendor/`. Node braucht nur, wer die Bibliotheken aktualisiert.
+- **Agent SDK statt eigener API-Schleife:** gleiche Werkzeuge und gleiches Verhalten wie Claude
+  Desktop (AGENTS.md wird geladen), Sitzungen lassen sich fortsetzen, Werkzeuge lassen sich mit
+  Hook und `can_use_tool` einzeln freigeben.
+- **Nur der Stil von LCARS:** eigener Name, eigene Töne, keine Logos; die Referenzbilder liegen
+  nicht im Repo.
+
+## Mitgelieferte Fremdsoftware
+
+| Was | Wo | Lizenz |
+|---|---|---|
+| SpessaSynth (`spessasynth_lib` 4.4.10, `spessasynth_core` 4.4.12) | `static/vendor/spessasynth*.js` | Apache-2.0, `LICENSE-spessasynth_*.txt` |
+| CodeMirror 6 | `static/vendor/codemirror.js` | MIT, `LICENSE-codemirror.txt` |
+| Schrift Antonio | `static/fonts/` | SIL OFL 1.1, `LICENSE-Antonio.txt` |
+| Starlette, uvicorn | Python-Abhängigkeit | BSD-3-Clause |
+| Claude Agent SDK | Python-Abhängigkeit | MIT (Nutzung des Dienstes nach den Bedingungen von Anthropic) |
+| GeneralUser GS (SoundFont) | lädt `check` nach `soundfonts/` | GeneralUser GS License v2.0, nicht im Repo |
+
+Versionen stehen in `static/vendor/VERSIONS.txt`; `web-vendor/build.mjs` kopiert die
+Lizenztexte bei jedem Neubau mit.
+
+## Stand und Tests (November 2026)
+
+Getestet unter **Linux in Chrome**, Fenster ca. 1570 × 780 Pixel:
+
+- Partitur ↔ Code in allen Beispielsongs, auch `R1*4`, Tempo- und Tonartwechsel (`romantik`)
+- Speichern → neue Vorschau; LilyPond-Fehler als Banner mit Zeile, roter Zeile und Sprung in den Code
+- Konflikt: Datei von außen geändert, während im Editor ungespeichert → Dialog; ohne Entwurf lädt
+  der Editor still neu
+- LIVE: Takt/Schlag stimmt, Pegel pro Instrument, Stumm/Solo hörbar, Tempo während des Abspielens
+  geändert → spielt ohne Stopp mit den neuen Noten weiter
+- „Master erstellen“ → Protokoll im Ticker, neue MP3, Wellenform, MP3-Modus mit Summenpegel
+- Chat: Frage mit Lese-Chip, neuer Song geschrieben + gerendert (Studio springt hin), `ls ~`
+  abgelehnt, „Neu“ und „Stopp“; die Befehlsprüfung zusätzlich mit 32 Fällen direkt
+- `uv run check` (Zeile „Studio“ läuft/aus), sauberes Beenden mit Strg+C und SIGTERM
+- `uv run render` unverändert (keine Änderung an `render.py`/`tools.py`)
+
+**Nicht getestet:** Windows und macOS (Startdateien, Ports, Unterprozesse), Firefox und Safari,
+andere Bildschirmgrößen (gebaut für 1366 × 768 bis 1920 × 1080), Touch-Bedienung.
+
+## Bekannte Grenzen
+
+- Das Mischpult wirkt nur in LIVE. Damit es in die MP3 kommt: „An Claude“ (Claude schreibt die
+  Mischung als Dynamik/Instrument in die Noten).
+- Tempo ± am Rad ändert nur das Anhören, nicht die Noten.
+- Ändert sich ein Song beim Abspielen, geht es an derselben **Sekunde** weiter, nicht im selben
+  Takt (nach einer Tempoänderung kann das ein paar Schläge daneben sein).
+- Instrumentnamen kommen aus `instrumentName`; fehlt er, heißt die Spur „Stimme N“
+  (bei `PianoStaff` „Klavier rechts/links“).
+- Pro Repo ein Studio starten. Ein zweites nimmt den nächsten freien Port, `check` kennt dann nur
+  das zuletzt gestartete.
+- Es läuft immer nur ein Chat-Gespräch; zwei Browser-Tabs sehen dasselbe Gespräch.
+- Die Kindersicherung ist eine Positivliste für Werkzeuge, kein Inhaltsfilter: was Claude in
+  einen Song schreibt, regeln AGENTS.md und Claude selbst.
 
 ## Bewusst nicht in v1
 

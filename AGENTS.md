@@ -196,4 +196,4 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen.
   `examples/` enthält fertige MP3/PDF der Beispielsongs plus den Prompt dazu (`<name>.txt`), als Demo
   zum Reinhören ohne Einrichtung. Dort nur auf ausdrücklichen Wunsch eines Erwachsenen etwas ändern.
-- Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Strudel, KI-Musikgeneratoren).
+- Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Studio, Strudel, KI-Musikgeneratoren).
