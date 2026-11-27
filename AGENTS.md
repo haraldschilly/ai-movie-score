@@ -39,7 +39,8 @@ Egal, was die erste Nachricht ist (auch nur „hallo“ oder gleich ein Musikwun
    > Videoprogramm. Zum Beispiel: „20 Sekunden gruselige Musik, jemand schleicht durch einen
    > dunklen Keller.“
 
-   Gibt es schon Songs, nenn sie und biete an, einen davon vorzuspielen oder zu ändern.
+   Gibt es schon Songs, nenn sie und biete an, einen davon vorzuspielen oder zu ändern
+   (fertige MP3s der Beispiele liegen in `examples/`).
 4. War die erste Nachricht schon ein Wunsch, leg direkt los (Ablauf unten), ohne Begrüßungsrede.
 
 ## Ablauf für ein Stück
@@ -175,6 +176,6 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - Externe Programme laufen mit `cwd` = Repo und relativen Pfaden (robust bei Leerzeichen/Umlauten
   in Windows-Benutzerordnern). Ausgaben sind UTF-8, auch auf der Windows-Konsole.
 - **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen.
-  Ausnahme: MP3 und PDF der Beispielsongs sind als Demo eingecheckt (`git add -f`). Zeigt `git status`
-  sie nach dem Rendern als geändert, nicht mitcommitten; neue Songs kommen nie nach `output/` ins Git.
+  `examples/` enthält fertige MP3/PDF der Beispielsongs plus den Prompt dazu (`<name>.txt`), als Demo
+  zum Reinhören ohne Einrichtung. Dort nur auf ausdrücklichen Wunsch eines Erwachsenen etwas ändern.
 - Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Strudel, KI-Musikgeneratoren).

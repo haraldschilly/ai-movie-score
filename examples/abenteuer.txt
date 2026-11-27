@@ -1,0 +1,4 @@
+20 Sekunden Orchestermusik für eine Heldenszene. Am Anfang spannend, am Ende ein Happy End.
+
+(Nachträglich formuliert: Das Stück entstand als erster Test der Pipeline, ohne eigenen Prompt.)
+Quelle: songs/abenteuer.ly

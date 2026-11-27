@@ -1,0 +1,4 @@
+20 Sekunden fröhliche Musik mit Band und Schlagzeug, jemand fährt mit dem Fahrrad durch die Stadt.
+
+(Nachträglich formuliert: Das Stück entstand beim Einrichten als Band-Beispiel, ohne eigenen Prompt.)
+Quelle: songs/band.ly
