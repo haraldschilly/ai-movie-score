@@ -106,7 +106,7 @@ export function initScore() {
     "ellipse", "text", "tspan", "a", "title", "desc", "defs"]);
   const ATTR_OK = new Set(["transform", "fill", "d", "width", "height", "x", "y", "rx", "ry", "r",
     "cx", "cy", "x1", "y1", "x2", "y2", "points", "stroke", "stroke-width", "stroke-linecap",
-    "stroke-linejoin", "stroke-dasharray", "font-family", "font-size", "font-weight", "font-style",
+    "stroke-linejoin", "stroke-dasharray", "font-family", "font-size", "font-weight", "font-style", "font-variant",
     "text-anchor", "color", "version", "viewbox", "preserveaspectratio", "xmlns", "xmlns:xlink",
     "class", "role", "aria-label"]);
   function sanitize(svg) {

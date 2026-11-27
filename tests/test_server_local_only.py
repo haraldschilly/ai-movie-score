@@ -57,3 +57,23 @@ def test_foreign_origin_is_refused(client: TestClient, origin: str) -> None:
 def test_foreign_host_is_refused(client: TestClient, host: str) -> None:
     """DNS rebinding: evil.example resolves to 127.0.0.1, but the Host header gives it away."""
     assert client.get("/x", headers={"host": host}).status_code == 403
+
+
+def test_preview_files_are_served_inert(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Opened directly, a preview SVG must not run script with the studio's origin."""
+    from filmmusik.studio import server
+
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "score.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    monkeypatch.setattr(server, "song_dir", lambda name: tmp_path / name)
+    monkeypatch.setattr(server.library, "song_path", lambda name: tmp_path / f"{name}.ly")
+
+    class FakeStudio:
+        hub = None
+        chat = None
+
+    app = server.make_app(FakeStudio())
+    r = TestClient(app, base_url=BASE).get("/api/songs/x/score.svg")
+    assert r.status_code == 200
+    assert r.headers["content-security-policy"].startswith("sandbox")
+    assert r.headers["x-content-type-options"] == "nosniff"

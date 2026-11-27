@@ -17,8 +17,9 @@ where the Scheme part stops:
 
 Everything else after `#` is refused (`#(`, `# (`, `#;`, `#|`, `##u8(`, `#'[` …),
 as are `$`, `\\include`, commands that read files (`\\verbatim-file`, `\\epsfile`,
-`\\image`, `\\postscript`), things whose text lands raw in PostScript or SVG (`\\with-url`,
-`output-attributes`, `font-name`) and anything that chooses where output goes
+`\\image`, `\\postscript`), the known ways text lands raw in PostScript or SVG (`\\with-url`,
+`output-attributes`, `font-name`, `fonts`; the list may not be complete, so the Studio also
+cleans the SVG and serves it inert) and anything that chooses where output goes
 (`\\bookOutputName`, `output-filename`, also written as a string).
 
 This is a check, not a sandbox; if a song really needs Scheme code, a grown-up
@@ -40,13 +41,13 @@ _BLOCKED_COMMANDS = {
 # refused anywhere: as a word, in a name and inside a text
 _BLOCKED_WORDS = (
     "output-filename", "output-suffix", "bookOutputName", "bookOutputSuffix",
-    # copied unescaped into SVG attributes (Studio preview): onclick=…, <style>…
-    "output-attributes", "font-name",
+    # copied unescaped into SVG attributes (Studio preview): onclick=…, <style>…, <script>
+    "output-attributes", "font-name", "fonts",
 )
 # a bare name after # is looked up, and the value could be a function that an alias
 # then calls (foo = #bookOutputName  \foo "/elsewhere"); so only these plain values
 _BARE_NAMES = {
-    "UP", "DOWN", "LEFT", "RIGHT", "CENTER", "START", "STOP", "INF",
+    "UP", "DOWN", "LEFT", "RIGHT", "CENTER", "START", "STOP", "INF", "X", "Y",
     "black", "white", "red", "green", "blue", "cyan", "magenta", "yellow", "grey",
     "darkred", "darkgreen", "darkblue", "darkcyan", "darkmagenta", "darkyellow",
 }

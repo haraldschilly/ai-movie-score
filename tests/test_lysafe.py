@@ -63,6 +63,8 @@ BLOCKED = {
     "with-url": '\\markup \\with-url "x) mark_URI (/tmp/x)(w) file closefile %" "k"',
     "output-attributes": "\\override NoteHead.output-attributes = #'((onclick . \"x\"))",
     "font-name": "\\markup \\override #'(font-name . \"x\") \"hi\"",
+    "fonts": "\\markup \\override #'(fonts . ((serif . \"x\"))) \"hi\"",
+    "fonts in paper": '\\paper { property-defaults.fonts.serif = "x" }',
     "unknown bare name": "x = #system",
     "bookOutputName as a string": '\\header { title = "bookOutputName" }',
 }
@@ -77,7 +79,7 @@ ALLOWED = {
     "fraction": "x = #3/4",
     "nested list": "x = #'(a \"b\" (1 2) . c)",
     "booleans in a list": "x = #'(#t #f 1)",
-    "directions and colours": "x = #UP y = #CENTER z = #darkblue",
+    "directions and colours": "x = #UP y = #CENTER z = #darkblue w = #X",
     "code in a string": '\\header { title = "Kosten: 5$ #(nix) %{ x" }',
     "escaped quote in string": '\\header { title = "sagt \\"#(x)\\"" }',
     "code in comments": "% #(system \"x\")\n%{ $x \\include %}\nc'4",
@@ -256,10 +258,13 @@ def test_real_songs_fit_the_svg_allowlist(song: Path, tmp_path: Path) -> None:
     assert _svg_outside_allowlist(_engrave(song.read_text(encoding="utf-8"), tmp_path)) == []
 
 
-SVG_ATTACKS = {
+SVG_ATTACKS = {  # each of these really leaks with LilyPond 2.25 (asserted below)
     "with-url": '\\markup \\with-url "x\\" onclick=\\"alert(1)" "k"',
     "output-attributes": "{ \\override NoteHead.output-attributes = #'((onclick . \"alert(1)\")) d'1 }",
     "font-name": "\\markup \\override #'(font-name . \"x\\\" onclick=\\\"alert(3)\\\" a=\\\"\") \"hi\"",
+    "fonts": "\\markup \\override #'(fonts . ((serif . \"x\\\" onclick=\\\"alert(4)\\\" a=\\\"\"))) \"hi\"",
+    "fonts in paper": '\\paper { property-defaults.fonts.serif = "x\\" onclick=\\"alert(5)\\" a=\\"" }\n'
+                      '\\markup "hi"',
 }
 
 
@@ -267,6 +272,6 @@ SVG_ATTACKS = {
 def test_real_svg_agrees(attack: str, tmp_path: Path) -> None:
     src = '\\version "2.24.0"\n' + attack + "\n{ c'1 }\n"
     bad = _svg_outside_allowlist(_engrave(src, tmp_path))
-    if bad:
-        with pytest.raises(UnsafeLy):
-            check_source(src)
+    assert bad, "Probe leckt nicht mehr (LilyPond geändert?): Probe anpassen, sonst beweist der Test nichts"
+    with pytest.raises(UnsafeLy):
+        check_source(src)

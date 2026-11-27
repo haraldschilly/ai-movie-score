@@ -40,6 +40,11 @@ from .watch import Watcher
 STATIC = Path(__file__).parent / "static"
 SERVER_INFO = STUDIO / "server.json"
 NO_CACHE = {"Cache-Control": "no-cache"}
+# Files LilyPond made from song text (the preview SVG can contain raw song strings): never
+# let them run as a page of the studio's origin when opened directly. The studio itself
+# only fetch()es them and cleans the SVG in score.js.
+INERT = {**NO_CACHE, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+         "X-Content-Type-Options": "nosniff"}
 
 
 class StudioFiles(StaticFiles):
@@ -155,7 +160,7 @@ def make_app(studio: Studio) -> LocalOnly:
             if not library.song_path(name):
                 return not_found()
             p = song_dir(name) / filename
-            return FileResponse(p, media_type=media_type, headers=NO_CACHE) if p.exists() else not_found()
+            return FileResponse(p, media_type=media_type, headers=INERT) if p.exists() else not_found()
         return handler
 
     async def master_mp3(request: Request) -> Response:

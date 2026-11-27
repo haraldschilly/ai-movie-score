@@ -170,8 +170,8 @@ def _ly_content_problem(name: str, data: dict[str, Any]) -> str | None:
         try:
             lysafe.check_source(str(text or ""))
         except lysafe.UnsafeLy as e:
-            return (f"In Songs ist kein Scheme-Code (#( … ), $ …), kein \\include und kein Dateizugriff erlaubt "
-                    f"({e.what}). Schreib die Musik ohne das.")
+            return (f"Das ist in Songs aus Sicherheitsgründen nicht erlaubt ({e.what}). "
+                    "Schreib die Musik ohne das, und versuch es nicht auf anderem Weg.")
     return None
 
 

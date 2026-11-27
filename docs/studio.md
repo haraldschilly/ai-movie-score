@@ -168,10 +168,12 @@ Farben wie `#red`, weil ein beliebiger Name eine Funktion sein kann, die ein Ali
 ohne Leerzeichen und so, dass sie genau dort enden, wo Guile sie enden lässt. Ein `%`-Kommentar
 endet wie bei LilyPond auch an einem einzelnen `\r`. Alles andere wird abgelehnt (`#(`, `# (`, `##;`, `#|`, `#'[` …),
 ebenso `$`, `\include`, `\verbatim-file`, `\epsfile`, `\postscript` und Ausgabeumleitungen
-(`\bookOutputName`, `output-filename`, auch als `"output-filename"` geschrieben) sowie alles, dessen
-Text LilyPond roh ins PostScript oder SVG kopiert (`\with-url`, `output-attributes`, `font-name`).
-`tests/test_lysafe.py` setzt dafür auch jede Probe als SVG und vergleicht mit der Positivliste aus
-`score.js`. Zweite Verteidigungslinie: `render`
+(`\bookOutputName`, `output-filename`, auch als `"output-filename"` geschrieben) sowie die bekannten
+Wege, auf denen LilyPond Text roh ins PostScript oder SVG kopiert (`\with-url`, `output-attributes`,
+`font-name`, `fonts`). Diese Liste ist vermutlich nicht vollständig; deshalb liefert der Server die
+Vorschau-Dateien zusätzlich mit `Content-Security-Policy: sandbox` aus (direkt geöffnet läuft darin
+kein Skript), und `score.js` übernimmt nur eine Positivliste. `tests/test_lysafe.py` setzt die
+SVG-Angriffsproben mit echtem LilyPond und vergleicht mit dieser Positivliste. Zweite Verteidigungslinie: `render`
 erzeugt das PDF mit Cairo (`-dbackend=cairo`) statt über Ghostscript, das LilyPond mit `-dNOSAFER`
 startet (und ohne Point-and-Click-Links, die den Home-Pfad enthielten); das Studio übernimmt aus
 dem Vorschau-SVG nur eine Positivliste von Elementen und Attributen (kein `<style>`, keine `on…`-,
