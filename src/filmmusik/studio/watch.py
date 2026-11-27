@@ -65,7 +65,7 @@ class Watcher:
                     self.hub.publish({"type": "song_added", "name": name})
                 self.ly[name] = m
                 self.changed_at[name] = now
-                self.hub.publish({"type": "song_changed", "name": name})
+                self.hub.publish({"type": "song_changed", "name": name, "mtime": m})
         for name in list(self.ly):
             if name not in seen:
                 del self.ly[name]

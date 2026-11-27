@@ -40,6 +40,15 @@ SERVER_INFO = STUDIO / "server.json"
 NO_CACHE = {"Cache-Control": "no-cache"}
 
 
+class StudioFiles(StaticFiles):
+    """Static UI files, always revalidated (ETag) so an update shows up on reload."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class Studio:
     """Everything the request handlers share."""
 
@@ -187,7 +196,7 @@ def make_app(studio: Studio) -> Starlette:
         Route("/api/songs/{name}/master", master_start, methods=["POST"]),
         Route("/soundfont.sf2", sf2),
         WebSocketRoute("/ws", ws),
-        Mount("/", StaticFiles(directory=STATIC, html=True, check_dir=False)),
+        Mount("/", StudioFiles(directory=STATIC, html=True, check_dir=False)),
     ]
     return Starlette(routes=routes)
 
@@ -195,6 +204,8 @@ def make_app(studio: Studio) -> Starlette:
 def free_port(start: int) -> int:
     for port in range(start, start + 50):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if os.name != "nt":  # like uvicorn: old TIME_WAIT connections do not block the port
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", port))
                 return port
