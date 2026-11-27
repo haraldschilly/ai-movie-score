@@ -37,6 +37,7 @@ RE_TIME = re.compile(r"\\time\s+(\d+)\s*/\s*(\d+)")
 RE_TEMPO = re.compile(r'\\tempo\s*(?:"([^"]*)")?\s*(?:(\d+)\.?\s*=\s*(\d+))?')
 RE_STAFF = re.compile(r"\\new\s+(Staff|DrumStaff|RhythmicStaff|TabStaff|ChordNames)\b\s*(?:=\s*\"[^\"]*\"\s*)?(\\with\s*\{)?")
 RE_COMMENT = re.compile(r"%\{.*?%\}|%[^\n]*", re.S)
+RE_GROUP = re.compile(r"\\new\s+(PianoStaff|GrandStaff)\b\s*(?:=\s*\"[^\"]*\"\s*)?(\\with\s*\{)?")
 
 
 def strip_comments(text: str) -> str:
@@ -75,6 +76,34 @@ def _with_block(text: str, start: int) -> str:
     return text[start:i - 1]
 
 
+def _groups(region: str) -> list[dict]:
+    """`\\new PianoStaff \\with { instrumentName = "Klavier" } << … >>`: name and extent,
+    so the staves inside can be called "Klavier rechts" / "Klavier links"."""
+    out = []
+    for m in RE_GROUP.finditer(region):
+        block = _with_block(region, m.end()) if m.group(2) else ""
+        after = m.end() + len(block) + (1 if m.group(2) else 0)
+        start = region.find("<<", after)
+        if start < 0:
+            continue
+        depth, i = 0, start
+        while i < len(region):
+            if region.startswith("<<", i):
+                depth, i = depth + 1, i + 2
+            elif region.startswith(">>", i):
+                depth, i = depth - 1, i + 2
+                if depth == 0:
+                    break
+            else:
+                i += 1
+        name = re.search(RE_HEADER_FIELD.format("instrumentName"), block)
+        instr = re.search(RE_HEADER_FIELD.format("midiInstrument"), block)
+        out.append({"start": start, "end": i, "piano": m.group(1) == "PianoStaff",
+                    "name": name.group(1) if name else ("Klavier" if m.group(1) == "PianoStaff" else None),
+                    "instr": instr.group(1) if instr else None, "count": 0})
+    return out
+
+
 def staves(text: str) -> list[dict]:
     """Staves in order of appearance. Uses the part before the first `\\score`
     (the `musik = << … >>` variable); falls back to the first score block."""
@@ -84,6 +113,7 @@ def staves(text: str) -> list[dict]:
         second = text.find("\\score", first_score + 6)
         region = text[first_score:second if second > 0 else len(text)]
     out = []
+    groups = _groups(region)
     for m in RE_STAFF.finditer(region):
         kind = m.group(1)
         block = _with_block(region, m.end()) if m.group(2) else ""
@@ -92,11 +122,19 @@ def staves(text: str) -> list[dict]:
         drums = kind == "DrumStaff"
         chords = kind == "ChordNames"  # chord symbols also sound in the MIDI
         default = "Schlagzeug" if drums else "Akkorde" if chords else f"Stimme {len(out) + 1}"
+        group = next((g for g in groups if g["start"] < m.start() < g["end"]), None)
+        if group and group["name"] and not name:
+            group["count"] += 1
+            if group["piano"] and group["count"] <= 2:
+                default = f"{group['name']} {'rechts' if group['count'] == 1 else 'links'}"
+            else:
+                default = f"{group['name']} {group['count']}"
+        midi = instr.group(1) if instr else (group["instr"] if group else None)
         out.append({
             "name": name.group(1) if name else default,
-            "midi_instrument": instr.group(1) if instr else ("drums" if drums else "acoustic grand"),
+            "midi_instrument": midi or ("drums" if drums else "acoustic grand"),
             "drums": drums,
-            "group": "tasten" if chords and not instr else group_of(instr.group(1) if instr else None, drums),
+            "group": "tasten" if chords and not midi else group_of(midi, drums),
         })
     return out
 

@@ -295,7 +295,6 @@ class Chat:
         return ClaudeAgentOptions(
             cwd=str(ROOT),
             tools=TOOLS,
-            allowed_tools=["Read", "Glob", "Grep"],
             disallowed_tools=["WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"],
             permission_mode="default",
             setting_sources=["project"],

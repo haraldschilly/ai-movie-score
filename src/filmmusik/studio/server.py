@@ -14,7 +14,9 @@ import asyncio
 import contextlib
 import json
 import os
+import signal
 import socket
+import sys
 import time
 import webbrowser
 from pathlib import Path
@@ -256,6 +258,10 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8765, help="Port (Standard 8765, sonst der nächste freie)")
     ap.add_argument("--no-browser", action="store_true", help="Browser nicht automatisch öffnen")
     a = ap.parse_args()
+    # uvicorn re-raises SIGTERM after its graceful shutdown; make that a normal exit
+    # so the cleanup in serve() (server.json, chat process) still runs
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     # asyncio.run uses the Proactor loop on Windows, which subprocesses need
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(serve(free_port(a.port), not a.no_browser))
