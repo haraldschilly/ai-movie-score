@@ -79,3 +79,14 @@ Alternativ das erzeugte PDF mit `\includegraphics` einbinden.
 
 Warum das Repo so aufgebaut ist (Werkzeugvergleich, Mastering, Strudel und KI-Musikgeneratoren
 als Alternativen, offene Punkte): siehe [docs/](docs/README.md).
+
+## Lizenz
+
+- **Code** (alles außer den Musikstücken): [Apache License 2.0](LICENSE).
+- **Musikstücke**: die Songs in `songs/` (`.ly`) und die fertigen Beispiele in `examples/`
+  (MP3, PDF, Prompts) stehen unter [CC BY 4.0](LICENSE-CC-BY-4.0.txt). Ihr dürft sie frei
+  verwenden, auch in euren Filmen, wenn ihr die Quelle nennt, zum Beispiel:
+  „Musik: ai-film-scores (Harald Schilly und Mitwirkende), CC BY 4.0“.
+- Mitgelieferte Fremdteile behalten ihre eigene Lizenz (die jeweilige `LICENSE`-Datei liegt daneben).
+  Der SoundFont *GeneralUser GS* ist nicht im Repo; er wird beim Einrichten geladen und hat eine
+  eigene Lizenz, die das Verwenden der damit gerenderten Musik erlaubt.

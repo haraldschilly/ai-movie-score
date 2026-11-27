@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Filmmusik mit Claude: LilyPond-Noten → PDF + MIDI → SoundFont → MP3"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"  # Musikstücke (songs/, examples/): CC BY 4.0, siehe README
+license-files = ["LICENSE", "LICENSE-CC-BY-4.0.txt"]
 dependencies = [
     "lilypond>=2.24",        # LilyPond-Binaries für Mac, Windows, Linux
     "imageio-ffmpeg>=0.5",   # ffmpeg-Binary für Mac, Windows, Linux
