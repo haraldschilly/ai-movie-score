@@ -175,4 +175,6 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - Externe Programme laufen mit `cwd` = Repo und relativen Pfaden (robust bei Leerzeichen/Umlauten
   in Windows-Benutzerordnern). Ausgaben sind UTF-8, auch auf der Windows-Konsole.
 - **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen.
+  Ausnahme: MP3 und PDF der Beispielsongs sind als Demo eingecheckt (`git add -f`). Zeigt `git status`
+  sie nach dem Rendern als geändert, nicht mitcommitten; neue Songs kommen nie nach `output/` ins Git.
 - Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Strudel, KI-Musikgeneratoren).

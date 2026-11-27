@@ -12,6 +12,7 @@ songs/abenteuer.ly  ──LilyPond──▶  output/abenteuer.pdf   (Noten zum A
 
 Die Quelle ist immer die `.ly`-Datei in `songs/`. Sie ist ein Textfile mit Noten
 und Kommentaren. Alles in `output/` wird daraus erzeugt und nicht eingecheckt.
+Ausnahme: Die MP3s und PDFs der Beispielsongs liegen zum Reinhören schon in `output/`.
 
 ## Für Kinder: so geht's
 
