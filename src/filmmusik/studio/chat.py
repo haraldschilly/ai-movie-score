@@ -1,0 +1,470 @@
+"""Kommunikation: Chat mit Claude direkt im Studio (Claude Agent SDK).
+
+Claude arbeitet hier genauso wie in Claude Desktop (lädt CLAUDE.md → AGENTS.md),
+aber mit einer Kindersicherung:
+
+- Werkzeuge: nur Read, Glob, Grep, Write, Edit, Bash.
+- Lesen nur im Repo, Schreiben nur `songs/<name>.ly`.
+- Bash nur `uv run render …`, `uv run check …`, `git add songs/…`,
+  `git commit -m …`, `git log|status|diff|show …` (mit `&&` verkettbar, keine
+  Pipes, Umleitungen oder Ersetzungen).
+
+Die Prüfung läuft doppelt: ein PreToolUse-Hook lehnt alles andere ab (greift auch,
+wenn eine Einstellung ein Werkzeug automatisch erlauben würde), und `can_use_tool`
+erlaubt nur, was die Prüfung besteht. Rückfragen an das Kind gibt es nicht.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import re
+import shlex
+import time
+from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    CLINotFoundError,
+    HookMatcher,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ResultMessage,
+    StreamEvent,
+    SystemMessage,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
+from ..tools import ROOT, SONGS
+from . import library
+from .engrave import STUDIO, read_json, write_json
+
+HISTORY = STUDIO / "chat.json"
+MAX_HISTORY = 200
+TOOLS = ["Read", "Glob", "Grep", "Write", "Edit", "Bash"]
+
+STUDIO_HINWEIS = """
+# Du sprichst über das Klangbrücke-Studio
+
+Das Kind sitzt vor dem Studio (Browser-Oberfläche) und schreibt dir im Chatfenster.
+Das Studio zeigt alles live: Sobald du eine `songs/<name>.ly` speicherst, setzt es die
+Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Deshalb:
+
+- `uv run check` hat das Studio schon erledigt (Systemstatus unten). Nur bei Problemen erneut.
+- Nach dem Schreiben oder Ändern: `uv run render <name>` **ohne** `--open` für die fertige MP3.
+- Statt „öffne den Ordner“ sag z. B. „Schau ins Studio, da siehst und hörst du es schon.“
+  Den Ordner der MP3 nennst du trotzdem kurz (für das Videoprogramm).
+- Jede Nachricht beginnt mit einer Zeile [Studio: …]. Sie sagt dir, welcher Song gerade offen
+  ist und worauf das Kind geklickt hat (Takt, Instrument, Zeile). Nutze das.
+- Erlaubt sind nur: Dateien im Repo lesen, `songs/*.ly` schreiben, und diese Befehle:
+  `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m "…"`,
+  `git log|status|diff|show …` (mit `&&` verkettbar). Alles andere wird abgelehnt; versuch es
+  dann nicht anders, sondern sag dem Kind kurz, dass das hier nicht geht.
+- Antworte kurz (3–6 Sätze), ohne Überschriften, Tabellen oder Code-Blöcke. **Fett** ist ok.
+""".strip()
+
+FRIENDLY_ERRORS = {
+    "authentication_failed": "Claude ist hier noch nicht angemeldet. Dafür brauchst du kurz einen "
+    "Erwachsenen: einmal „claude“ im Terminal starten und anmelden.",
+    "billing_error": "Das Claude-Konto hat gerade kein Guthaben. Frag bitte einen Erwachsenen.",
+    "rate_limit": "Claude braucht eine kurze Pause. Versuch es in ein paar Minuten nochmal.",
+}
+OFFLINE = "Die Kommunikation ist gerade nicht verfügbar. Das Studio funktioniert trotzdem."
+
+
+# --- Kindersicherung ---------------------------------------------------------------
+
+def _inside(path: str | None, base: Path) -> Path | None:
+    if not path:
+        return None
+    p = Path(path)
+    p = (p if p.is_absolute() else ROOT / p).resolve()
+    try:
+        p.relative_to(base.resolve())
+    except ValueError:
+        return None
+    return p
+
+
+def _song_file(path: str | None) -> Path | None:
+    p = _inside(path, SONGS)
+    if p and p.parent == SONGS.resolve() and p.suffix == ".ly" and library.NAME_RE.match(p.stem):
+        return p
+    return None
+
+
+_SAFE_ARG = re.compile(r"^[A-Za-z0-9_./*=:-]+$")
+
+
+def _shell_safe(cmd: str) -> bool:
+    """No pipes, redirects, substitutions or extra commands; `&&` is fine.
+
+    Quote-aware: inside '…' everything is literal, inside "…" only $ ` \\ are
+    dangerous, so a commit message like "Tempo 96 -> 120" stays allowed.
+    """
+    quote = None
+    i = 0
+    while i < len(cmd):
+        c = cmd[i]
+        if c in "\n\r":
+            return False
+        if quote == "'":
+            if c == "'":
+                quote = None
+        elif quote == '"':
+            if c == '"':
+                quote = None
+            elif c in "$`\\":
+                return False
+        elif c in "'\"":
+            quote = c
+        elif c == "&":
+            if cmd[i : i + 2] != "&&":
+                return False
+            i += 1
+        elif c in ";|<>`$\\(){}~":
+            return False
+        i += 1
+    return quote is None
+
+
+def _part_ok(argv: list[str]) -> bool:
+    if argv[:1] == ["cd"] and len(argv) == 2:
+        return _inside(argv[1], ROOT) is not None
+    if argv[:3] in (["uv", "run", "render"], ["uv", "run", "check"]):
+        return all(_SAFE_ARG.match(a) and not a.startswith("--soundfont") or a in ("--open",) for a in argv[3:])
+    if argv[:2] == ["git", "add"]:
+        files = [a for a in argv[2:] if a != "--"]
+        return bool(files) and all(
+            _song_file(a) or (a.endswith(".ly") and "*" in a and _inside(a.replace("*", "x"), SONGS)) for a in files
+        )
+    if argv[:2] == ["git", "commit"]:
+        rest = argv[2:]
+        ok_flags = {"-m", "-q", "--quiet"}
+        i = 0
+        has_msg = False
+        while i < len(rest):
+            if rest[i] == "-m" and i + 1 < len(rest):
+                has_msg = True
+                i += 2
+                continue
+            if rest[i] not in ok_flags:
+                return False
+            i += 1
+        return has_msg
+    if argv[:2] in (["git", "log"], ["git", "status"], ["git", "diff"], ["git", "show"]):
+        return not any(a.startswith(("--output", "--ext-diff", "--textconv", "-o")) for a in argv[2:])
+    return False
+
+
+def bash_allowed(command: str) -> bool:
+    command = command.strip()
+    if not command or not _shell_safe(command):
+        return False
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars="&")
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return False
+    parts: list[list[str]] = [[]]
+    for tok in tokens:
+        if tok == "&&":
+            parts.append([])
+        else:
+            parts[-1].append(tok)
+    return all(argv and _part_ok(argv) for argv in parts)
+
+
+def check_tool(name: str, data: dict[str, Any]) -> str | None:
+    """None = erlaubt, sonst der Grund (für Claude)."""
+    if name in ("Read",):
+        return None if _inside(data.get("file_path"), ROOT) else "Im Studio darfst du nur Dateien im Repo lesen."
+    if name in ("Glob", "Grep"):
+        path = data.get("path")
+        return None if path is None or _inside(path, ROOT) else "Im Studio darfst du nur im Repo suchen."
+    if name in ("Write", "Edit", "MultiEdit"):
+        return None if _song_file(data.get("file_path")) else (
+            "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
+        )
+    if name == "Bash":
+        return None if bash_allowed(str(data.get("command", ""))) else (
+            "Dieser Befehl ist im Studio nicht erlaubt. Erlaubt: uv run render …, uv run check …, "
+            "git add songs/…, git commit -m …, git log/status/diff/show (mit && verkettbar)."
+        )
+    return f"Das Werkzeug {name} ist im Studio nicht verfügbar."
+
+
+# --- Status-Chips für die Oberfläche ---------------------------------------------------
+
+def tool_chip(name: str, data: dict[str, Any]) -> dict[str, str]:
+    def song_of(path: str | None) -> str:
+        return Path(path).stem.upper() if path else ""
+
+    if name in ("Write", "Edit", "MultiEdit"):
+        return {"label": "Noten schreiben", "detail": song_of(data.get("file_path")), "kind": "write"}
+    if name == "Read":
+        p = str(data.get("file_path", ""))
+        if p.endswith(".ly"):
+            return {"label": "Liest Noten", "detail": song_of(p), "kind": "read"}
+        return {"label": "Liest Anleitung" if p.endswith(".md") else "Liest Datei", "detail": Path(p).name, "kind": "read"}
+    if name in ("Glob", "Grep"):
+        return {"label": "Sucht", "detail": str(data.get("pattern", ""))[:40], "kind": "read"}
+    if name == "Bash":
+        cmd = str(data.get("command", ""))
+        if "uv run render" in cmd:
+            m = re.search(r"uv run render\s+([A-Za-z0-9_-]+)", cmd)
+            return {"label": "Master erstellen", "detail": m.group(1).upper() if m else "", "kind": "render"}
+        if "git commit" in cmd:
+            return {"label": "Take sichern", "detail": "", "kind": "save"}
+        if "uv run check" in cmd:
+            return {"label": "Systemcheck", "detail": "", "kind": "read"}
+        if cmd.strip().startswith("git"):
+            return {"label": "Logbuch lesen", "detail": "", "kind": "read"}
+        return {"label": "Befehl", "detail": cmd[:40], "kind": "run"}
+    return {"label": name, "detail": "", "kind": "run"}
+
+
+# --- Gespräch ------------------------------------------------------------------------
+
+class Chat:
+    def __init__(self, studio: Any) -> None:
+        self.studio = studio
+        self.hub = studio.hub
+        saved = read_json(HISTORY) or {}
+        self.session_id: str | None = saved.get("session_id")
+        self.history: list[dict[str, Any]] = saved.get("history", [])[-MAX_HISTORY:]
+        self.client: ClaudeSDKClient | None = None
+        self.task: asyncio.Task | None = None
+        self.busy = False
+        self.offline_reason: str | None = None
+        self.last_cost: float | None = None
+
+    # -- state ------------------------------------------------------------------------
+    def state(self) -> dict[str, Any]:
+        return {
+            "available": True,
+            "busy": self.busy,
+            "offline": self.offline_reason,
+            "history": self.history[-80:],
+            "model": os.environ.get("STUDIO_MODEL") or "",
+        }
+
+    def _publish_state(self) -> None:
+        self.hub.publish({"type": "chat_state", "chat": self.state()})
+
+    def _save(self) -> None:
+        write_json(HISTORY, {"session_id": self.session_id, "history": self.history[-MAX_HISTORY:]})
+
+    def _add(self, entry: dict[str, Any]) -> dict[str, Any]:
+        entry.setdefault("id", f"m{time.time_ns()}")
+        entry.setdefault("ts", time.time())
+        self.history.append(entry)
+        self._save()
+        return entry
+
+    # -- SDK client ------------------------------------------------------------------------
+    def _options(self, resume: str | None) -> ClaudeAgentOptions:
+        status = ", ".join(f"{v['label']} {'ok' if v['ok'] else 'FEHLT'}" for v in self.studio.status.values())
+        songs = ", ".join(p.stem for p in library.all_songs()) or "keine"
+        append = f"{STUDIO_HINWEIS}\n\nSystemstatus: {status or 'unbekannt'}.\nSongs: {songs}."
+
+        async def gate_hook(data: Any, tool_use_id: str | None, context: Any) -> dict[str, Any]:
+            reason = check_tool(data.get("tool_name", ""), data.get("tool_input", {}) or {})
+            if reason is None:
+                return {}
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }}
+
+        async def can_use_tool(name: str, data: dict[str, Any], context: Any):
+            reason = check_tool(name, data)
+            if reason is None:
+                return PermissionResultAllow()
+            return PermissionResultDeny(message=reason)
+
+        return ClaudeAgentOptions(
+            cwd=str(ROOT),
+            tools=TOOLS,
+            allowed_tools=["Read", "Glob", "Grep"],
+            disallowed_tools=["WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"],
+            permission_mode="default",
+            setting_sources=["project"],
+            system_prompt={"type": "preset", "preset": "claude_code", "append": append},
+            include_partial_messages=True,
+            can_use_tool=can_use_tool,
+            hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[gate_hook])]},
+            resume=resume,
+            model=os.environ.get("STUDIO_MODEL") or None,
+            max_turns=40,
+        )
+
+    async def _connect(self) -> ClaudeSDKClient:
+        if self.client:
+            return self.client
+        for resume in ([self.session_id, None] if self.session_id else [None]):
+            client = ClaudeSDKClient(self._options(resume))
+            try:
+                await client.connect()
+            except CLINotFoundError:
+                self.offline_reason = OFFLINE
+                raise
+            except Exception:
+                with contextlib.suppress(Exception):
+                    await client.disconnect()
+                if resume:
+                    self.session_id = None  # old session gone: start fresh
+                    continue
+                raise
+            self.client = client
+            return client
+        raise RuntimeError("keine Verbindung")
+
+    async def _drop_client(self) -> None:
+        client, self.client = self.client, None
+        if client:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
+
+    # -- one turn --------------------------------------------------------------------------
+    async def _turn(self, prompt: str) -> None:
+        self.busy = True
+        self._publish_state()
+        chips: dict[str, dict[str, Any]] = {}
+        streaming = False
+        ok = True
+        try:
+            client = await self._connect()
+            await client.query(prompt)
+            async for msg in client.receive_response():
+                if isinstance(msg, StreamEvent):
+                    ev = msg.event
+                    if ev.get("type") == "content_block_delta" and ev.get("delta", {}).get("type") == "text_delta":
+                        streaming = True
+                        self.hub.publish({"type": "chat_delta", "text": ev["delta"]["text"]})
+                elif isinstance(msg, AssistantMessage):
+                    if msg.parent_tool_use_id:
+                        continue
+                    if msg.error:
+                        ok = False
+                        text = FRIENDLY_ERRORS.get(msg.error, "Die Verbindung zu Claude hat nicht geklappt.")
+                        if msg.error == "authentication_failed":
+                            self.offline_reason = text
+                        entry = self._add({"role": "error", "text": text})
+                        self.hub.publish({"type": "chat_message", "entry": entry})
+                        continue
+                    for block in msg.content:
+                        if isinstance(block, TextBlock) and block.text.strip():
+                            entry = self._add({"role": "assistant", "text": block.text})
+                            self.hub.publish({"type": "chat_message", "entry": entry, "replaces_stream": streaming})
+                            streaming = False
+                        elif isinstance(block, ToolUseBlock):
+                            chip = {"role": "tool", "tool_id": block.id, "status": "run", **tool_chip(block.name, block.input)}
+                            chips[block.id] = self._add(chip)
+                            self.hub.publish({"type": "chat_tool", "entry": chips[block.id]})
+                            streaming = False
+                elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
+                    for block in msg.content:
+                        if isinstance(block, ToolResultBlock) and block.tool_use_id in chips:
+                            chip = chips[block.tool_use_id]
+                            text = block.content if isinstance(block.content, str) else str(block.content or "")
+                            denied = "nicht erlaubt" in text or "nicht verfügbar" in text or "darfst du nur" in text
+                            chip["status"] = "blocked" if denied else ("error" if block.is_error else "ok")
+                            self._save()
+                            self.hub.publish({"type": "chat_tool", "entry": chip})
+                elif isinstance(msg, SystemMessage):
+                    sid = (msg.data or {}).get("session_id")
+                    if sid:
+                        self.session_id = sid
+                elif isinstance(msg, ResultMessage):
+                    self.session_id = msg.session_id or self.session_id
+                    self.last_cost = msg.total_cost_usd
+                    if msg.is_error and ok and msg.subtype != "success":
+                        ok = False
+                    self.hub.publish({
+                        "type": "chat_done",
+                        "ok": ok and not msg.is_error,
+                        "seconds": round(msg.duration_ms / 1000, 1),
+                        "cost": msg.total_cost_usd,
+                        "turns": msg.num_turns,
+                    })
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - shown to the user as a friendly line
+            ok = False
+            await self._drop_client()
+            text = self.offline_reason or "Die Verbindung zu Claude ist abgebrochen. Versuch es nochmal."
+            entry = self._add({"role": "error", "text": text, "detail": f"{type(exc).__name__}: {exc}"[:400]})
+            self.hub.publish({"type": "chat_message", "entry": entry})
+            self.hub.publish({"type": "chat_done", "ok": False})
+        finally:
+            for chip in chips.values():
+                if chip["status"] == "run":
+                    chip["status"] = "ok" if ok else "error"
+                    self.hub.publish({"type": "chat_tool", "entry": chip})
+            self.busy = False
+            self._save()
+            self._publish_state()
+
+    # -- messages from the browser ------------------------------------------------------------
+    async def handle(self, msg: dict[str, Any]) -> None:
+        kind = msg.get("type")
+        if kind == "chat.send":
+            text = str(msg.get("text", "")).strip()[:4000]
+            if not text:
+                return
+            if self.busy:
+                self.hub.publish({"type": "chat_error", "message": "Moment, Claude arbeitet noch. Du kannst STOPP drücken."})
+                return
+            context = msg.get("context") or {}
+            entry = self._add({"role": "user", "text": text, "context": context.get("label")})
+            self.hub.publish({"type": "chat_message", "entry": entry})
+            self.offline_reason = None  # try again; set again if it fails
+            self.task = asyncio.create_task(self._turn(self._prompt(text, context)))
+        elif kind == "chat.stop":
+            if self.client and self.busy:
+                with contextlib.suppress(Exception):
+                    await self.client.interrupt()
+                entry = self._add({"role": "status", "text": "Gestoppt."})
+                self.hub.publish({"type": "chat_message", "entry": entry})
+        elif kind == "chat.reset":
+            if self.task and not self.task.done():
+                self.task.cancel()
+            await self._drop_client()
+            self.session_id = None
+            self.history = []
+            self.busy = False
+            self.offline_reason = None
+            self._save()
+            self._publish_state()
+
+    def _prompt(self, text: str, context: dict[str, Any]) -> str:
+        song = context.get("song")
+        parts = []
+        if song and library.NAME_RE.match(song):
+            parts.append(f"Song „{song}“ (songs/{song}.ly) ist im Studio offen")
+        if context.get("label"):
+            parts.append(f"angeklickt: {context['label']}")
+        if context.get("mix"):
+            parts.append(f"Mischpult: {context['mix']}")
+        head = f"[Studio: {'; '.join(parts)}]" if parts else "[Studio: kein Song offen]"
+        return f"{head}\n{text}"
+
+    async def close(self) -> None:
+        if self.task and not self.task.done():
+            self.task.cancel()
+        await self._drop_client()
+
+
+def attach(studio: Any) -> None:
+    """Hängt den Chat an das Studio (der Server ruft das beim Start auf)."""
+    studio.chat = Chat(studio)

@@ -237,12 +237,19 @@ function build() {
       emit("mix", currentMix());
     },
   }, "Zurücksetzen");
+  const toClaude = el("button.pill.small.to-claude", {
+    "data-tip": "An Claude senden: Claude schreibt deine Mischung in die Noten, damit sie auch in der MP3 ist.",
+    onclick: () => {
+      blip("tap");
+      emit("chat:mix");
+    },
+  }, "An Claude");
   const master = el(
     "div.strip.master",
     {},
     el("div.strip-head", {}, el("span.strip-nr", {}, "M"), el("span.strip-name", {}, "Summe")),
     el("div.fader.readonly", { "data-tip": "Summe: so laut ist alles zusammen." }, mm),
-    el("div.master-actions", {}, reset),
+    el("div.master-actions", {}, toClaude, reset),
   );
   const hint = el("div.mixer-hint", {}, "Das Mischpult wirkt in LIVE. Umschalten am Rad: LIVE / MP3.");
   box.replaceChildren(...strips.map((s) => s.root), master, hint);

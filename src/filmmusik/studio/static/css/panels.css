@@ -20,6 +20,7 @@
 .chat-form textarea:disabled { opacity: 0.6; }
 .chat-form .pill { min-width: 92px; justify-content: center; --pc: var(--c2); }
 .chat-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--c4) #000; }
+.chat-messages > * { flex-shrink: 0; } /* scrolling column: never squash entries */
 
 /* ---------- Mischpult (Platzhalter bis zum Live-Synth) ------------- */
 .mixer-strips { flex: 1; display: flex; gap: 10px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--c4) #000; }
@@ -157,3 +158,52 @@
 .lane-label.master { background: var(--c2); }
 .lanes-box { flex: 1; min-width: 0; position: relative; }
 .lanes { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+.master-actions .to-claude { --pc: var(--c2); }
+
+/* ---------- Kommunikation: Verlauf ---------------------------------- */
+.chat-entry { display: grid; grid-template-columns: 58px 1fr; gap: 8px; align-items: start; }
+.chat-entry .who {
+  display: flex; align-items: flex-end; justify-content: flex-end; min-height: 26px; padding: 2px 8px;
+  border-radius: 13px 0 0 13px; background: var(--c2); color: #000; font-size: 13px; text-transform: uppercase;
+}
+.chat-entry.user .who { background: var(--c3); }
+.chat-entry.error .who { background: var(--alert); }
+.chat-entry .body { color: var(--c7); font-size: 17px; line-height: 1.32; letter-spacing: 0.015em; min-width: 0; overflow-wrap: anywhere; }
+.chat-entry.user .body { color: var(--c1); }
+.chat-entry.error .body { color: #ffb0a8; }
+.chat-entry .body p { margin: 0 0 6px; }
+.chat-entry .body ul { margin: 0 0 6px; padding-left: 18px; }
+.chat-entry .body li { margin: 0 0 2px; }
+.chat-entry .body li::marker { color: var(--c2); }
+.chat-entry .body strong { color: var(--c5); font-weight: 600; }
+.chat-entry .body code { font-family: var(--code-font); font-size: 0.85em; color: var(--c6); background: #140d07; padding: 0 4px; border-radius: 4px; }
+.chat-entry .ctx { margin-top: 2px; --cc: var(--c4); font-size: 12px; height: 22px; }
+.chat-entry.live .body .md > :last-child::after { content: "▍"; color: var(--c2); animation: blink 0.8s steps(2, start) infinite; }
+.chat-entry .detail { font-size: 12px; color: var(--dim); margin-top: 4px; }
+.chat-tool {
+  display: flex; align-items: center; gap: 8px; margin-left: 66px; height: 26px; padding: 0 12px 0 8px;
+  border-radius: 13px; background: #140d07; box-shadow: inset 0 0 0 2px var(--c4);
+  font-size: 13px; text-transform: uppercase; color: var(--c1); white-space: nowrap; overflow: hidden;
+}
+.chat-tool .label { color: var(--c2); }
+.chat-tool .detail { color: var(--c7); overflow: hidden; text-overflow: ellipsis; }
+.chat-tool .state { margin-left: auto; color: var(--dim); }
+.chat-tool .led { width: 10px; height: 10px; flex: 0 0 10px; }
+.chat-tool.run .led { background: var(--c5); animation: blink 0.6s steps(2, start) infinite; }
+.chat-tool.ok .led { background: var(--ok); }
+.chat-tool.error .led, .chat-tool.blocked .led { background: var(--alert); }
+.chat-tool.blocked { box-shadow: inset 0 0 0 2px var(--alert); }
+.chat-tool.blocked .state, .chat-tool.error .state { color: var(--alert); }
+.chat-tool[data-kind="write"] { box-shadow: inset 0 0 0 2px var(--c2); }
+.chat-status { text-align: center; color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; }
+.chat-status.warn { color: var(--c5); }
+.chat-welcome { margin: auto 0; padding: 0 6px; color: var(--c1); font-size: 18px; line-height: 1.3; }
+.chat-welcome .num { display: block; font-size: 56px; color: var(--c4); margin-bottom: 6px; }
+.chat-welcome p { margin: 0 0 8px; }
+.chat-welcome .hint { color: var(--c3); font-size: 16px; }
+#chat-state.blink { animation: blink 0.9s steps(2, start) infinite; }
+.chat-context .chip { height: 24px; font-size: 12px; }
+.chat-context .chip.song { --cc: var(--c4); }
+.chat-context .chip.ctx { --cc: var(--c2); }
+.chat-context .chip.mix { --cc: var(--c5); }
+body.chat-busy .elbow.tr { animation: pulse 1.4s ease-in-out infinite; }

@@ -9,6 +9,7 @@ dependencies = [
     "imageio-ffmpeg>=0.5",   # ffmpeg-Binary für Mac, Windows, Linux
     "starlette>=1.10.0",         # Studio: Webserver
     "uvicorn[standard]>=0.54.0", # Studio: Webserver (mit WebSockets)
+    "claude-agent-sdk>=0.2.189",
 ]
 
 [project.scripts]

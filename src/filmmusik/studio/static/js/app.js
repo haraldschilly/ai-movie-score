@@ -3,6 +3,7 @@
 import { connect, emit, loadNotes, on, select, setSongs, state, updateSong } from "./core.js";
 import { initAnalysis } from "./analysis.js";
 import { followLatest, initBridge } from "./bridge.js";
+import { initChat } from "./chat.js";
 import { initEditor } from "./editor.js";
 import { initMixer } from "./mixer.js";
 import { initPlayer } from "./player.js";
@@ -25,6 +26,7 @@ initMixer();
 initTracks();
 initAnalysis();
 initTicker();
+initChat();
 
 on("song:select", loadNotes);
 on("song:update", loadNotes);

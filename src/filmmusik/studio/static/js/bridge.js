@@ -84,6 +84,7 @@ export function initBridge() {
   on("status", renderLeds);
   on("link", renderLeds);
   on("chat:state", renderLeds);
+  on("chat:state-lite", renderLeds);
   on("view", layoutViews);
   on("split", layoutViews);
   layoutViews();
@@ -144,7 +145,6 @@ function renderLeds() {
       return el("span", { "data-tip": tip + (state.prefs.engineer ? detail : "") }, el(`i.led${cls ? "." + cls : ""}`), upper(label));
     }),
   );
-  $("#arm-link").textContent = state.connected ? "Link 1" : "Link 0";
 }
 
 function renderSong(song) {
