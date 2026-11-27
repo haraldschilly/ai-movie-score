@@ -187,6 +187,7 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
   - `uv run pytest`: Tests (ca. 5 s). Prüft jeden Song (Regeln oben, LilyPond ohne Warnungen,
     kein Scheme-Code) und die Sicherheitsregeln (`lysafe.py`, Chat-Positivliste, Server).
     Nach einem neuen Song oder einer Änderung an `src/` laufen lassen.
+    GitHub führt sie bei jedem Push auf `main` und in jedem PR aus (`.github/workflows/tests.yml`).
   - `uv run studio [--port 8765] [--no-browser]`: Studio-Oberfläche „Klangbrücke“ (nur 127.0.0.1).
 - Code: `src/filmmusik/tools.py` (Programme finden/laden, Repo-Pfade), `render.py` (Pipeline),
   `check.py`, `studio/` (Studio: Server, Vorschau, Chat, Oberfläche in `studio/static/`;
