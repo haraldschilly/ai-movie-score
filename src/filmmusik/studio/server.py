@@ -1,0 +1,254 @@
+"""Klangbrücke-Server: HTTP + WebSocket für die Studio-Oberfläche.
+
+    uv run studio                    # startet und öffnet den Browser
+    uv run studio --no-browser       # nur Server (z. B. per SSH)
+    uv run studio --port 9000
+
+Lauscht nur auf 127.0.0.1 (nicht im Netzwerk sichtbar).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+import os
+import socket
+import time
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.staticfiles import StaticFiles
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from ..tools import OUT, ToolError, setup_console, soundfont
+from . import library
+from .engrave import STUDIO, song_dir
+from .hub import Hub
+from .master import Master
+from .watch import Watcher
+
+STATIC = Path(__file__).parent / "static"
+SERVER_INFO = STUDIO / "server.json"
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class Studio:
+    """Everything the request handlers share."""
+
+    def __init__(self, hub: Hub) -> None:
+        self.hub = hub
+        self.watcher = Watcher(hub)
+        self.master = Master(hub)
+        self.status: dict[str, Any] = {}
+        self.chat: Any = None  # set by chat.attach() when the Agent SDK is available
+
+    def snapshot(self) -> dict:
+        return {
+            "type": "hello",
+            "status": self.status,
+            "songs": library.song_list(),
+            "engraving": self.watcher.busy,
+            "mastering": sorted(self.master.running),
+            "chat": self.chat.state() if self.chat else {"available": False},
+        }
+
+    async def refresh_status(self) -> None:
+        # like `uv run check`: may download the SoundFont once
+        self.status = await asyncio.to_thread(library.system_status, True)
+        self.hub.publish({"type": "status", "status": self.status})
+
+
+def not_found(what: str = "Nicht gefunden") -> JSONResponse:
+    return JSONResponse({"error": what}, status_code=404)
+
+
+def make_app(studio: Studio) -> Starlette:
+    async def state(request: Request) -> Response:
+        return JSONResponse(studio.snapshot())
+
+    async def songs(request: Request) -> Response:
+        return JSONResponse(library.song_list())
+
+    async def song(request: Request) -> Response:
+        name = request.path_params["name"]
+        path = library.song_path(name)
+        if not path:
+            return not_found("Song nicht gefunden")
+        if request.method == "PUT":
+            body = await request.json()
+            source, base = body.get("source"), body.get("mtime")
+            if not isinstance(source, str):
+                return JSONResponse({"error": "source fehlt"}, status_code=400)
+            current = path.stat().st_mtime
+            if base is not None and abs(float(base) - current) > 1e-6:
+                return JSONResponse(
+                    {"error": "conflict", "mtime": current,
+                     "source": path.read_text(encoding="utf-8", errors="replace")},
+                    status_code=409,
+                )
+            tmp = path.with_name(f".{path.name}.part")
+            with tmp.open("w", encoding="utf-8", newline="") as f:
+                f.write(source)
+            tmp.replace(path)
+            return JSONResponse({"mtime": path.stat().st_mtime})
+        return JSONResponse({
+            **library.summary(name),
+            "source": path.read_text(encoding="utf-8", errors="replace"),
+        })
+
+    async def notes(request: Request) -> Response:
+        data = library.notes(request.path_params["name"])
+        return JSONResponse(data, headers=NO_CACHE) if data else not_found()
+
+    def studio_file(filename: str, media_type: str):
+        async def handler(request: Request) -> Response:
+            name = request.path_params["name"]
+            if not library.song_path(name):
+                return not_found()
+            p = song_dir(name) / filename
+            return FileResponse(p, media_type=media_type, headers=NO_CACHE) if p.exists() else not_found()
+        return handler
+
+    async def master_mp3(request: Request) -> Response:
+        name = request.path_params["name"]
+        p = OUT / f"{name}.mp3"
+        if not library.song_path(name) or not p.exists():
+            return not_found()
+        return FileResponse(p, media_type="audio/mpeg", headers=NO_CACHE)
+
+    async def master_start(request: Request) -> Response:
+        name = request.path_params["name"]
+        if not library.song_path(name):
+            return not_found()
+        started = studio.master.start(name)
+        return JSONResponse({"started": started}, status_code=202 if started else 409)
+
+    async def sf2(request: Request) -> Response:
+        try:
+            p = soundfont(auto=False)
+        except ToolError as e:
+            return not_found(str(e))
+        return FileResponse(p, media_type="application/octet-stream",
+                            headers={"Cache-Control": "max-age=86400"})
+
+    async def ws(websocket: WebSocket) -> None:
+        await websocket.accept()
+        q = studio.hub.subscribe()
+        try:
+            await websocket.send_json(studio.snapshot())
+
+            async def sender() -> None:
+                while True:
+                    await websocket.send_json(await q.get())
+
+            async def receiver() -> None:
+                while True:
+                    msg = await websocket.receive_json()
+                    await handle(msg)
+
+            async def handle(msg: dict) -> None:
+                kind = msg.get("type", "")
+                if kind.startswith("chat.") and studio.chat:
+                    await studio.chat.handle(msg)
+                elif kind.startswith("chat."):
+                    await websocket.send_json({"type": "chat_error",
+                                               "message": "Die Kommunikation ist gerade nicht verfügbar."})
+                elif kind == "ping":
+                    await websocket.send_json({"type": "pong"})
+
+            tasks = [asyncio.create_task(sender()), asyncio.create_task(receiver())]
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+            for t in pending:
+                t.cancel()
+            for t in done:
+                with contextlib.suppress(WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
+                    t.result()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            studio.hub.unsubscribe(q)
+
+    routes = [
+        Route("/api/state", state),
+        Route("/api/songs", songs),
+        Route("/api/songs/{name}", song, methods=["GET", "PUT"]),
+        Route("/api/songs/{name}/notes", notes),
+        Route("/api/songs/{name}/score.svg", studio_file("score.svg", "image/svg+xml")),
+        Route("/api/songs/{name}/score.midi", studio_file("score.midi", "audio/midi")),
+        Route("/api/songs/{name}/master.mp3", master_mp3),
+        Route("/api/songs/{name}/master", master_start, methods=["POST"]),
+        Route("/soundfont.sf2", sf2),
+        WebSocketRoute("/ws", ws),
+        Mount("/", StaticFiles(directory=STATIC, html=True, check_dir=False)),
+    ]
+    return Starlette(routes=routes)
+
+
+def free_port(start: int) -> int:
+    for port in range(start, start + 50):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    raise SystemExit(f"Kein freier Port ab {start} gefunden.")
+
+
+async def serve(port: int, open_browser: bool) -> None:
+    hub = Hub(asyncio.get_running_loop())
+    studio = Studio(hub)
+    with contextlib.suppress(ImportError):
+        from . import chat
+        chat.attach(studio)
+    app = make_app(studio)
+    url = f"http://127.0.0.1:{port}/"
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
+                                           ws_ping_interval=20))
+    STUDIO.mkdir(parents=True, exist_ok=True)
+
+    async def after_start() -> None:
+        while not server.started:
+            await asyncio.sleep(0.05)
+        SERVER_INFO.write_text(json.dumps({"url": url, "port": port, "pid": os.getpid(),
+                                           "started": time.time()}), encoding="utf-8")
+        print(f"Klangbrücke läuft: {url}\n  (Beenden: Strg+C)", flush=True)
+        if open_browser:
+            await asyncio.to_thread(webbrowser.open, url)
+
+    tasks = [
+        asyncio.create_task(studio.watcher.run()),
+        asyncio.create_task(studio.refresh_status()),
+        asyncio.create_task(after_start()),
+    ]
+    try:
+        await server.serve()
+    finally:
+        for t in tasks:
+            t.cancel()
+        if studio.chat:
+            await studio.chat.close()
+        SERVER_INFO.unlink(missing_ok=True)
+
+
+def main() -> None:
+    setup_console()
+    ap = argparse.ArgumentParser(description="Klangbrücke – Studio-Oberfläche im Browser")
+    ap.add_argument("--port", type=int, default=8765, help="Port (Standard 8765, sonst der nächste freie)")
+    ap.add_argument("--no-browser", action="store_true", help="Browser nicht automatisch öffnen")
+    a = ap.parse_args()
+    # asyncio.run uses the Proactor loop on Windows, which subprocesses need
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(serve(free_port(a.port), not a.no_browser))
+
+
+if __name__ == "__main__":
+    main()

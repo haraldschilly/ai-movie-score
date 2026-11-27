@@ -1,0 +1,126 @@
+"""Live preview: engrave a song to an SVG score + MIDI in `output/.studio/<name>/`.
+
+Much faster than the full render (no audio): about 1–3 s per song. The score is
+cropped to one long SVG (`-dcrop`), and every note in it links back to its line
+in the `.ly` file (`textedit://file:line:char:column`), which the studio uses for
+"click a note, jump to the code".
+
+If LilyPond fails, the last good score stays in place and `engrave.json` lists
+the errors, so the studio can show "line 12 has a mistake" next to the old score.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+from ..render import run
+from ..tools import OUT, lilypond_exe, rel
+from . import midi
+
+STUDIO = OUT / ".studio"
+
+# with LC_ALL=C LilyPond writes English keywords, whatever the system language is
+RE_DIAG = re.compile(
+    r"^(?P<file>[^\n]+?\.(?:ly|ily)):(?P<line>\d+):(?P<col>\d+): "
+    r"(?P<kind>error|warning|fatal error|programming error): (?P<msg>.*)$",
+    re.M,
+)
+NOISE = ("ignoring unsupported formats",)
+
+
+def song_dir(name: str) -> Path:
+    return STUDIO / name
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def diagnostics(log: str) -> tuple[list[dict], list[dict]]:
+    errors, warnings = [], []
+    for m in RE_DIAG.finditer(log):
+        item = {
+            "file": Path(m["file"]).name,
+            "line": int(m["line"]),
+            "col": int(m["col"]),
+            "message": m["msg"].strip(),
+        }
+        (warnings if m["kind"] == "warning" else errors).append(item)
+    return errors, warnings
+
+
+def needs_engrave(song: Path) -> bool:
+    info = read_json(song_dir(song.stem) / "engrave.json")
+    try:
+        return not info or info.get("source_mtime") != song.stat().st_mtime
+    except OSError:
+        return False
+
+
+def engrave(song: Path) -> dict:
+    """Blocking; call it from a worker thread."""
+    name = song.stem
+    dest = song_dir(name)
+    tmp = STUDIO / f".tmp-{name}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    source_mtime = song.stat().st_mtime
+    t0 = time.monotonic()
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
+    r = run(
+        [lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
+         "-o", rel(tmp / name), rel(song)],
+        check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+    )
+    log = "\n".join(line for line in (r.stderr or "").splitlines() if not any(n in line for n in NOISE))
+    errors, warnings = diagnostics(log)
+    svg = tmp / f"{name}.cropped.svg"
+    mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid") if (tmp / f"{name}{e}").exists()), None)
+    ok = r.returncode == 0 and svg.exists()
+    if not ok and not errors:
+        errors.append({"file": song.name, "line": 0, "col": 0,
+                       "message": log.strip().splitlines()[-1] if log.strip() else "LilyPond-Fehler"})
+
+    dest.mkdir(parents=True, exist_ok=True)
+    if ok:
+        svg.replace(dest / "score.svg")
+        if mid:
+            mid.replace(dest / "score.midi")
+            try:
+                write_json(dest / "notes.json", midi.read(dest / "score.midi"))
+            except (ValueError, IndexError) as e:
+                warnings.append({"file": song.name, "line": 0, "col": 0, "message": f"MIDI unlesbar: {e}"})
+        else:
+            for f in ("score.midi", "notes.json"):
+                (dest / f).unlink(missing_ok=True)
+            warnings.append({"file": song.name, "line": 0, "col": 0,
+                             "message": "Keine MIDI-Datei erzeugt. Fehlt `\\score { … \\midi { } }`?"})
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    result = {
+        "name": name,
+        "ok": ok,
+        "errors": errors,
+        "warnings": warnings,
+        "log": log,
+        "seconds": round(time.monotonic() - t0, 2),
+        "source_mtime": source_mtime,
+        "engraved_at": time.time(),
+        "has_score": (dest / "score.svg").exists(),
+    }
+    write_json(dest / "engrave.json", result)
+    return result

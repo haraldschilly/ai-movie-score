@@ -7,11 +7,14 @@ requires-python = ">=3.11"
 dependencies = [
     "lilypond>=2.24",        # LilyPond-Binaries für Mac, Windows, Linux
     "imageio-ffmpeg>=0.5",   # ffmpeg-Binary für Mac, Windows, Linux
+    "starlette>=1.10.0",         # Studio: Webserver
+    "uvicorn[standard]>=0.54.0", # Studio: Webserver (mit WebSockets)
 ]
 
 [project.scripts]
 render = "filmmusik.render:main"
 check = "filmmusik.check:main"
+studio = "filmmusik.studio.server:main"
 
 [build-system]
 requires = ["hatchling"]
