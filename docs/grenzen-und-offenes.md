@@ -11,10 +11,11 @@
 
 ## Offen / ungetestet
 
-- **SoundFont-Download:** Beim Proof of Concept war der Download von GeneralUser GS blockiert,
-  die Testdateien klingen mit FluidR3_GM. Prüfen, ob die URL in `render.py` funktioniert;
-  sonst die `.sf2` von Hand nach `soundfonts/` legen.
-- **FluidSynth auf Mac und Windows** nicht getestet.
+- **SoundFont-Download** von GeneralUser GS funktioniert (getestet 2026-11-27, Linux).
+- **Windows:** FluidSynth wird automatisch aus dem offiziellen Release geladen (Download und Entpacken
+  getestet, Ausführen auf echtem Windows noch nicht). Das Release braucht vermutlich die
+  Visual-C++-Runtime, die auf den meisten Windows-Rechnern schon da ist.
+- **macOS:** FluidSynth über Homebrew, nicht getestet.
 - **LaTeX-Einbindung** über `lyluatex` nicht getestet (kein TeX installiert).
 
 ## Ideen

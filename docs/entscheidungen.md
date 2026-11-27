@@ -46,7 +46,9 @@ Pipeline: LilyPond → PDF + MIDI → FluidSynth (SoundFont, 48 kHz) → ffmpeg-
 
 Plattformen:
 - LilyPond kommt per pip-Paket `lilypond`, ffmpeg per `imageio-ffmpeg`, beides über `uv`.
-- Einziger nativer Schritt: **FluidSynth** (Homebrew auf dem Mac, GitHub-Release auf Windows,
-  `apt` auf Linux). Das ist der Preis gegenüber Strudel, das nur einen Browser bräuchte.
+- Einziger nativer Schritt: **FluidSynth**. Auf Windows lädt `uv run check` das offizielle
+  GitHub-Release automatisch nach `tools/`; auf dem Mac Homebrew, auf Linux `apt`.
+- Verworfen: `tinysoundfont` (pip, ohne native Installation). Es hat keine Wheels für Python ≥ 3.13
+  und zieht `pyaudio` mit, das kompiliert werden müsste.
 
 Strudel bleibt eine Option, wenn ein Stück elektronisch oder loop-lastig werden soll.

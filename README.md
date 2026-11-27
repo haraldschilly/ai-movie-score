@@ -2,7 +2,7 @@
 
 Kurze Filmmusik (ca. 10–60 Sekunden) für eigene Filme: Du beschreibst Claude die
 Szene, Claude schreibt die Noten, und daraus entstehen **Notenblatt (PDF)** und
-**fertige MP3** für den Video-Editor.
+**fertige MP3** für den Video-Editor. Läuft auf **Windows, macOS und Linux**.
 
 ```
 songs/abenteuer.ly  ──LilyPond──▶  output/abenteuer.pdf   (Noten zum Anschauen)
@@ -13,36 +13,44 @@ songs/abenteuer.ly  ──LilyPond──▶  output/abenteuer.pdf   (Noten zum A
 Die Quelle ist immer die `.ly`-Datei in `songs/`. Sie ist ein Textfile mit Noten
 und Kommentaren. Alles in `output/` wird daraus erzeugt und nicht eingecheckt.
 
-## So geht's
+## Für Kinder: so geht's
 
-1. Repo in **Claude Desktop** (Code-Tab) oder Claude Code öffnen.
-2. Szene beschreiben, zum Beispiel:
+1. Öffne den Ordner in **Claude** (Claude Desktop, Tab „Code“).
+2. Schreib einfach „Hallo“. Claude prüft, ob alles bereit ist, und erklärt dir, was geht.
+3. Beschreib deine Szene, zum Beispiel:
    *„Mach mir 20 Sekunden spannende Orchestermusik für eine Verfolgungsjagd.“*
-3. Claude fragt kurz nach, schreibt `songs/verfolgung.ly` und rendert sie.
-4. `output/verfolgung.mp3` in den Video-Editor ziehen.
-5. Ändern lassen: *„Schlagzeug lauter, und am Ende soll es ruhig werden.“*
-   Oder selbst in der `.ly`-Datei herumprobieren, die Kommentare erklären, was wo ist.
+4. Claude schreibt die Noten, macht daraus eine MP3 und spielt sie dir vor.
+5. Die MP3 liegt im Ordner `output/`. Zieh sie in dein Videoprogramm.
+6. Gefällt dir etwas nicht? Sag es: *„Schlagzeug lauter, und am Ende soll es ruhig werden.“*
+   Oder öffne die `.ly`-Datei in `songs/` und probier selbst etwas aus. Die Kommentare
+   (Zeilen mit `%`) erklären, was wo ist.
 
-Von Hand rendern:
+## Für Erwachsene: Einrichtung
+
+Einmal pro Computer, ca. 10 Minuten. Das meiste erledigt Claude beim ersten „Hallo“ selbst.
+
+1. **Claude Desktop** installieren und anmelden (https://claude.ai/download).
+2. **Repo holen:** `git clone https://github.com/haraldschilly/ai-film-scores.git`,
+   oder auf GitHub „Code → Download ZIP“ und entpacken (dann ohne Versionsverlauf).
+3. Den Ordner in Claude Desktop im Tab „Code“ öffnen und „Hallo“ schreiben. Claude
+   - installiert bei Bedarf **uv** (fragt vorher),
+   - lädt LilyPond und ffmpeg (`uv sync`), den SoundFont und unter **Windows** auch FluidSynth,
+   - sagt Bescheid, wenn etwas einen Erwachsenen braucht.
+4. Nur auf **macOS** und **Linux** muss FluidSynth mit Admin-Rechten installiert werden:
+   - macOS: Homebrew (https://brew.sh), dann `brew install fluid-synth`
+   - Linux: `sudo apt install fluidsynth`
+
+Selbst prüfen oder ohne Claude rendern (in einem Terminal im Repo-Ordner):
 
 ```bash
-uv run render songs/abenteuer.ly
-uv run render songs/*.ly          # alle auf einmal
+uv run check                 # ist alles da? lädt fehlende Teile
+uv run render                # alle Songs
+uv run render band --open    # songs/band.ly rendern und abspielen
 ```
 
-## Einmalige Einrichtung
-
-1. **uv** installieren: https://docs.astral.sh/uv/getting-started/installation/
-2. **FluidSynth** installieren:
-   - macOS: `brew install fluid-synth`
-   - Windows: das aktuelle Release von https://github.com/FluidSynth/fluidsynth/releases
-     entpacken und den `bin`-Ordner zum `PATH` hinzufügen
-   - Linux: `sudo apt install fluidsynth`
-3. Im Repo: `uv sync`
-
-LilyPond und ffmpeg kommen automatisch über `uv` mit, für Mac, Windows und Linux.
-Der SoundFont (*GeneralUser GS*, frei, ca. 30 MB) wird beim ersten Rendern nach
-`soundfonts/` geladen. Du kannst auch jede andere `.sf2`-Datei dort hineinlegen.
+uv von Hand installieren: Windows (PowerShell)
+`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`,
+macOS/Linux `curl -LsSf https://astral.sh/uv/install.sh | sh`.
 
 ## Beispiele
 
@@ -64,5 +72,5 @@ Alternativ das erzeugte PDF mit `\includegraphics` einbinden.
 
 ## Hintergrund
 
-Warum das Repo so aufgebaut ist (Werkzeugvergleich, Mastering, Strudel als Alternative,
-offene Punkte): siehe [docs/](docs/README.md).
+Warum das Repo so aufgebaut ist (Werkzeugvergleich, Mastering, Strudel und KI-Musikgeneratoren
+als Alternativen, offene Punkte): siehe [docs/](docs/README.md).

@@ -1,0 +1,60 @@
+"""Check (and where possible set up) everything the pipeline needs.
+
+    uv run check          # prüft, lädt fehlende Teile (SoundFont, FluidSynth auf Windows)
+    uv run check --no-download
+
+Output is meant for the agent: one line per part (OK / FEHLT + what to do),
+then a list of existing songs. Exit code 0 = ready to render.
+"""
+
+from __future__ import annotations
+
+import argparse
+import platform
+import sys
+
+from .tools import (
+    OUT,
+    SONGS,
+    ToolError,
+    ffmpeg_exe,
+    fluidsynth_exe,
+    lilypond_exe,
+    rel,
+    setup_console,
+    soundfont,
+)
+
+
+def main() -> None:
+    setup_console()
+    ap = argparse.ArgumentParser(description="Prüft die Einrichtung")
+    ap.add_argument("--no-download", action="store_true", help="nichts herunterladen")
+    a = ap.parse_args()
+    auto = not a.no_download
+
+    print(f"System: {platform.system()} {platform.machine()}, Python {platform.python_version()}")
+    checks = [
+        ("LilyPond (Noten)", lambda: lilypond_exe()),
+        ("ffmpeg (MP3)", lambda: ffmpeg_exe()),
+        ("FluidSynth (Klang)", lambda: fluidsynth_exe(auto=auto)),
+        ("SoundFont (Instrumente)", lambda: rel(soundfont(auto=auto))),
+    ]
+    ok = True
+    for name, fn in checks:
+        try:
+            print(f"[OK]    {name}: {fn()}")
+        except ToolError as e:
+            ok = False
+            print(f"[FEHLT] {name}: {e}")
+
+    songs = sorted(SONGS.glob("*.ly"))
+    print(f"\nSongs in {rel(SONGS)}/: " + (", ".join(s.stem for s in songs) or "noch keine"))
+    done = [s.stem for s in songs if (OUT / f"{s.stem}.mp3").exists()]
+    print(f"Fertige MP3s in {rel(OUT)}/: " + (", ".join(done) or "noch keine"))
+    print("\nBEREIT: `uv run render <name>`" if ok else "\nNOCH NICHT BEREIT: siehe [FEHLT] oben.")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

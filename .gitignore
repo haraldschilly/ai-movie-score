@@ -1,6 +1,9 @@
 # Build-Artefakte: werden aus songs/*.ly erzeugt
 output/
 
+# FluidSynth für Windows (wird automatisch geladen)
+tools/
+
 # SoundFonts sind groß und werden beim ersten Rendern heruntergeladen
 soundfonts/*.sf2
 soundfonts/*.sf3
