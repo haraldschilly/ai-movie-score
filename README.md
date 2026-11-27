@@ -1,4 +1,4 @@
-# ai-film-scores – Filmmusik mit Claude
+# KI-Filmmusik-Generator
 
 Kurze Filmmusik (ca. 10–60 Sekunden) für eigene Filme: Du beschreibst Claude die
 Szene, Claude schreibt die Noten, und daraus entstehen **Notenblatt (PDF)** und
@@ -48,7 +48,7 @@ Mehr dazu: [docs/studio.md](docs/studio.md).
 Einmal pro Computer, ca. 10 Minuten. Das meiste erledigt Claude beim ersten „Hallo“ selbst.
 
 1. **Claude Desktop** installieren und anmelden (https://claude.ai/download).
-2. **Repo holen:** `git clone https://github.com/haraldschilly/ai-film-scores.git`,
+2. **Repo holen:** `git clone https://github.com/haraldschilly/ai-movie-score.git`,
    oder auf GitHub „Code → Download ZIP“ und entpacken (dann ohne Versionsverlauf).
 3. Den Ordner in Claude Desktop im Tab „Code“ öffnen und „Hallo“ schreiben. Claude
    - installiert bei Bedarf **uv** (fragt vorher),
@@ -105,7 +105,7 @@ als Alternativen, offene Punkte): siehe [docs/](docs/README.md).
 - **Musikstücke**: die Songs in `songs/` (`.ly`) und die fertigen Beispiele in `examples/`
   (MP3, PDF, Prompts) stehen unter [CC BY 4.0](LICENSE-CC-BY-4.0.txt). Ihr dürft sie frei
   verwenden, auch in euren Filmen, wenn ihr die Quelle nennt, zum Beispiel:
-  „Musik: ai-film-scores (Harald Schilly und Mitwirkende), CC BY 4.0“.
+  „Musik: KI-Filmmusik-Generator (github.com/haraldschilly/ai-movie-score), CC BY 4.0“.
 - Mitgelieferte Fremdteile behalten ihre eigene Lizenz (die jeweilige `LICENSE`-Datei liegt daneben).
   Der SoundFont *GeneralUser GS* ist nicht im Repo; er wird beim Einrichten geladen und hat eine
   eigene Lizenz, die das Verwenden der damit gerenderten Musik erlaubt.

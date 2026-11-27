@@ -1,7 +1,7 @@
 [project]
-name = "ai-film-scores"
+name = "ai-movie-score"
 version = "0.1.0"
-description = "Filmmusik mit Claude: LilyPond-Noten → PDF + MIDI → SoundFont → MP3"
+description = "KI-Filmmusik-Generator: LilyPond-Noten → PDF + MIDI → SoundFont → MP3"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"  # Musikstücke (songs/, examples/): CC BY 4.0, siehe README
