@@ -102,13 +102,23 @@ Hinweise zu den Betriebssystemen:
 
 ## Regeln für `.ly`-Dateien
 
-Nimm `songs/abenteuer.ly` (Orchester) und `songs/band.ly` (Band mit Schlagzeug) als Vorlage.
+Nimm die Beispiele in `songs/` als Vorlage: `abenteuer.ly` (Orchester), `band.ly` (Band mit
+Schlagzeug), `romantik.ly` (Tonartwechsel, Tempowechsel), `messer.ly` (Horror, Tremolo, Ottava),
+`fruehstueck.ly` (ruhige Begleitmusik, Gitarre, Pizzicato).
 
 - `\version "2.24.0"`, `\header` mit `title`, `subtitle` und `tagline = ##f`.
 - Kopfkommentar: Stimmung, Tonart, Tempo und die Längenrechnung.
 - Eine Variable `global` mit `\key`, `\time` und `\tempo "Wort" 4 = N`.
-- Jede Stimme ist eine eigene Variable mit `\relative`. Über jeder Stimme steht ein Kommentar,
-  *was sie tut* („Fundament“, „Melodie“, „Spannung“).
+- Jede Stimme ist eine eigene Variable mit `\relative` (Melodien) oder `\fixed c'` (Begleitfiguren
+  mit großen Sprüngen, Akkorde, Bass). Über jeder Stimme steht ein Kommentar, *was sie tut*
+  („Fundament“, „Melodie“, „Spannung“).
+- **Tonart- oder Tempowechsel mitten im Stück:** in `global` mit unsichtbaren Takten
+  (`s1*5 \key e \major s1*4`) und jede Stimme als `<< \global \stimme >>` einbinden
+  (siehe `romantik.ly`). `\autoChange` für Harfe/Klavier vermeiden, es verliert Tonartwechsel.
+- Lesbare Noten: Gitarre mit `\clef "treble_8"`, sehr hohe Stellen mit `\ottava #1` … `\ottava #0`,
+  tiefe Stimmen mit `\clef bass`. Nach dem Rendern bei Bedarf das PDF ansehen.
+- Tremolo: Notenbild mit `c1:32`, Klang über `midiInstrument = "tremolo strings"`
+  (`:32` allein zittert im MIDI nicht).
 - **Kommentare für Kinder** (`%`) an den interessanten Stellen: warum etwas so klingt,
   und was man ändern kann („Zahl erhöhen = schneller“, „cis will unbedingt zum d“).
   Kurz halten, nicht jede Zeile kommentieren.

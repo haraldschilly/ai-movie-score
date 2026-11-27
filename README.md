@@ -56,6 +56,9 @@ macOS/Linux `curl -LsSf https://astral.sh/uv/install.sh | sh`.
 
 - `songs/abenteuer.ly`: Orchester (Flöte, Horn, Streicher, Pauken), d-Moll, heldenhaft
 - `songs/band.ly`: Band (Klavier, Gitarre, Bass, Schlagzeug), G-Dur, fröhlich
+- `songs/romantik.ly`: 30 s kitschige Liebesmusik, Geigen und Harfe, mit Halbton-Rückung
+- `songs/messer.ly`: 22 s Horror im Hitchcock-Stil, schrille Geigenstiche, Tremolo, Pauken
+- `songs/fruehstueck.ly`: 30 s ruhiger Morgen, Flöte, Gitarre, Pizzicato „Obst schneiden“
 
 ## Noten in LaTeX
 
