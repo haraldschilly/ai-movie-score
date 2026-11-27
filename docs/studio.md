@@ -167,12 +167,10 @@ abgelehnt werden `#(`, `` #` ``, `#,`, `#{`, `$`, `\include`, `\verbatim-file`, 
 `\postscript` und Ausgabeumleitungen. Die Vorschau zeigt den Grund wie einen LilyPond-Fehler mit
 Zeile; Write/Edit im Chat lehnen solchen Inhalt schon vorher ab. Braucht ein Song wirklich
 Scheme-Code, rendert ihn ein Erwachsener von Hand mit LilyPond.
-Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`); wer sie ändert, testet sie direkt:
-
-```bash
-uv run python -c "from filmmusik.studio.chat import bash_allowed as b; print(b('uv run render band && git add songs/band.ly'), b('ls ~'))"
-# True False
-```
+Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`), `lysafe.py` und `server.py`
+(`LocalOnly`). Die Tests dazu: `tests/test_chat_policy.py`, `tests/test_lysafe.py`,
+`tests/test_server_local_only.py`; `uv run pytest` lässt alles laufen. Wer eine Regel lockert,
+ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Variante.
 
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neu“ beginnt ein frisches Gespräch,
 „Stopp“ unterbricht Claude. Modell wählbar über die Umgebungsvariable `STUDIO_MODEL`.
