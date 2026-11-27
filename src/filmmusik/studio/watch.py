@@ -7,7 +7,9 @@ files, needs no extra package and also works on network drives.
 from __future__ import annotations
 
 import asyncio
+import sys
 import time
+import traceback
 
 from ..tools import OUT
 from . import library
@@ -16,6 +18,20 @@ from .hub import Hub
 
 INTERVAL = 0.5
 SETTLE = 0.4  # wait until a file has stopped changing (editors save in steps)
+
+
+def _warn(where: str) -> None:
+    print(f"Klangbrücke: Fehler in {where} (läuft weiter):", file=sys.stderr)
+    traceback.print_exc()
+
+
+def safe_summary(name: str) -> dict | None:
+    """The song may vanish or be half-written at any moment (Claude, an editor, git)."""
+    try:
+        return library.summary(name)
+    except Exception:  # noqa: BLE001 - a broken song must not stop the preview
+        _warn(f"summary({name})")
+        return None
 
 
 class Watcher:
@@ -35,18 +51,24 @@ class Watcher:
 
     async def run(self) -> None:
         # first pass: engrave what is missing or outdated, most recently changed first
-        songs = sorted(library.all_songs(), key=lambda p: p.stat().st_mtime, reverse=True)
-        for p in songs:
-            self.ly[p.stem] = p.stat().st_mtime
-            if needs_engrave(p):
-                self.enqueue(p.stem)
-        for p in OUT.glob("*.mp3"):
-            self.mp3[p.stem] = p.stat().st_mtime
+        try:
+            mtimes = {p: p.stat().st_mtime for p in library.all_songs() if p.exists()}
+            for p in sorted(mtimes, key=mtimes.get, reverse=True):
+                self.ly[p.stem] = mtimes[p]
+                if needs_engrave(p):
+                    self.enqueue(p.stem)
+            for p in OUT.glob("*.mp3"):
+                self.mp3[p.stem] = p.stat().st_mtime
+        except Exception:  # noqa: BLE001 - scan() catches up on the next round
+            _warn("Start-Durchlauf")
         worker = asyncio.create_task(self.worker())
         try:
             while True:
                 await asyncio.sleep(INTERVAL)
-                self.scan()
+                try:
+                    self.scan()
+                except Exception:  # noqa: BLE001 - one bad round must not end the watcher
+                    _warn("scan")
         finally:
             worker.cancel()
 
@@ -83,26 +105,33 @@ class Watcher:
             if self.mp3.get(p.stem) != m:
                 self.mp3[p.stem] = m
                 self.hub.publish({"type": "master_updated", "name": p.stem,
-                                  "song": library.summary(p.stem)})
+                                  "song": safe_summary(p.stem)})
 
     async def worker(self) -> None:
         while True:
             name = await self.queue.get()
             self.queued.discard(name)
-            path = library.song_path(name)
-            if not path:
-                continue
-            self.busy = name
-            self.hub.publish({"type": "engrave_started", "name": name})
             try:
-                result = await asyncio.to_thread(engrave, path)
-            except Exception as e:  # noqa: BLE001 - keep the studio alive
-                result = {"ok": False, "errors": [{"line": 0, "col": 0, "message": str(e)}]}
+                await self._engrave_one(name)
+            except Exception:  # noqa: BLE001 - the worker must survive every song
+                _warn(f"Vorschau für {name}")
             finally:
                 self.busy = None
-            self.hub.publish({
-                "type": "song_updated",
-                "name": name,
-                "ok": result.get("ok"),
-                "song": library.summary(name),
-            })
+
+    async def _engrave_one(self, name: str) -> None:
+        path = library.song_path(name)
+        if not path:
+            return
+        self.busy = name
+        self.hub.publish({"type": "engrave_started", "name": name})
+        try:
+            result = await asyncio.to_thread(engrave, path)
+        except Exception as e:  # noqa: BLE001 - keep the studio alive
+            result = {"ok": False, "errors": [{"line": 0, "col": 0, "message": str(e)}]}
+        self.busy = None
+        self.hub.publish({
+            "type": "song_updated",
+            "name": name,
+            "ok": result.get("ok"),
+            "song": safe_summary(name),
+        })

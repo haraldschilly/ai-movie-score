@@ -244,8 +244,24 @@ def bash_allowed(command: str) -> bool:
     return all(argv and _part_ok(argv) for argv in parts)
 
 
+DENY_MARK = "[Studio-Sperre]"
+
+
 def check_tool(name: str, data: dict[str, Any]) -> str | None:
-    """None = erlaubt, sonst der Grund (für Claude)."""
+    """None = erlaubt, sonst der Grund (für Claude), beginnend mit DENY_MARK."""
+    reason = _check_tool(name, data)
+    return None if reason is None else f"{DENY_MARK} {reason}"
+
+
+def chip_status(tool_use_id: str, is_error: bool | None, text: str, blocked: set[str]) -> str:
+    """Status of a tool chip: blocked only if *our* check refused it, never because the
+    output happens to contain words like "nicht erlaubt" (docs/studio.md does)."""
+    if tool_use_id in blocked or (is_error and DENY_MARK in text):
+        return "blocked"
+    return "error" if is_error else "ok"
+
+
+def _check_tool(name: str, data: dict[str, Any]) -> str | None:
     if name in ("Read",):
         return None if _inside(data.get("file_path"), ROOT) else "Im Studio darfst du nur Dateien im Repo lesen."
     if name in ("Glob", "Grep"):
@@ -309,6 +325,7 @@ class Chat:
         self.busy = False
         self.offline_reason: str | None = None
         self.last_cost: float | None = None
+        self.blocked_ids: set[str] = set()  # tool_use_ids our check refused
 
     # -- state ------------------------------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -343,6 +360,8 @@ class Chat:
             reason = check_tool(data.get("tool_name", ""), data.get("tool_input", {}) or {})
             if reason is None:
                 return {}
+            if tool_use_id:
+                self.blocked_ids.add(tool_use_id)
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
@@ -439,8 +458,8 @@ class Chat:
                         if isinstance(block, ToolResultBlock) and block.tool_use_id in chips:
                             chip = chips[block.tool_use_id]
                             text = block.content if isinstance(block.content, str) else str(block.content or "")
-                            denied = "nicht erlaubt" in text or "nicht verfügbar" in text or "darfst du nur" in text
-                            chip["status"] = "blocked" if denied else ("error" if block.is_error else "ok")
+                            chip["status"] = chip_status(block.tool_use_id, block.is_error, text, self.blocked_ids)
+                            self.blocked_ids.discard(block.tool_use_id)
                             self._save()
                             self.hub.publish({"type": "chat_tool", "entry": chip})
                 elif isinstance(msg, SystemMessage):

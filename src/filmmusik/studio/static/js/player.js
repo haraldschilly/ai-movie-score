@@ -256,12 +256,23 @@ export function initPlayer() {
     if (was) seq.pause();
     try {
       await ensureMidi(s);
-    } catch {
+    } catch (err) {
+      // no new preview MIDI (e.g. \midi removed): stop properly instead of a silent
+      // sequencer behind a running clock
+      if (was && player.playing) {
+        player.time = t;
+        player.playing = false;
+        state.playing = false;
+        cancelAnimationFrame(frame);
+        emit("tick", player.time);
+      }
+      busy(err.message);
+      setTimeout(() => player.busy === err.message && busy(""), 2500);
       return;
     }
     player.time = Math.min(t, s.duration || t);
     setPosition(player.time);
-    if (was) resume();
+    if (was && player.playing) resume(); // not if someone pressed pause meanwhile
   });
   // a new MP3 while listening to the master: load it next time
   on("ws:master_updated", (m) => {

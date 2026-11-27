@@ -85,7 +85,7 @@ export function initTransport() {
     const [ix, iy] = polar(mid, (R_OUT + R_IN) / 2);
     g.append(path, icon(s.icon, ix, iy));
     g.addEventListener("click", () => press(s.id));
-    g.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), press(s.id)));
+    g.addEventListener("keydown", (e) => activate(e, s.id));
     svg.append(g);
     nodes[s.id] = g;
   });
@@ -103,9 +103,18 @@ export function initTransport() {
   glyph.setAttribute("class", "wheel-glyph");
   core.append(circle, glyph);
   core.addEventListener("click", () => press("play"));
-  core.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), press("play")));
+  core.addEventListener("keydown", (e) => activate(e, "play"));
   svg.append(core);
   host.replaceChildren(svg);
+
+  // Enter/Space on a focused wheel button; stopPropagation keeps the page-wide
+  // Space shortcut from pressing play a second time
+  function activate(e, id) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+    press(id);
+  }
 
   function press(id) {
     if (!currentSong()) return;
@@ -160,7 +169,7 @@ export function initTransport() {
 
   // --- keyboard: space = play/pause, Home = start -----------------------------
   document.addEventListener("keydown", (e) => {
-    const typing = e.target.closest?.("textarea, input, .cm-editor, [contenteditable]");
+    const typing = e.target.closest?.("textarea, input, select, .cm-editor, [contenteditable]");
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === "Space") {
       e.preventDefault();

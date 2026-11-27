@@ -15,10 +15,14 @@ Pipeline per song:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import os
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from .lysafe import UnsafeLy, check_file
@@ -84,11 +88,71 @@ def resolve_songs(args: list[str]) -> list[Path]:
     return [p.resolve() for p in out]
 
 
+LOCK_WAIT = 300  # seconds a second render of the same song waits for the first
+LOCK_STALE = 900  # a lock older than this is left over from a killed render
+
+
+def _lock_is_stale(lock: Path) -> bool:
+    try:
+        if time.time() - lock.stat().st_mtime > LOCK_STALE:
+            return True
+        pid = int(lock.read_text(encoding="ascii").strip() or "0")
+    except (OSError, ValueError):
+        return False  # being written right now; look again in a moment
+    if os.name == "nt" or pid <= 0:
+        return False  # on Windows os.kill(pid, 0) would terminate the process: rely on the age
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+@contextlib.contextmanager
+def song_lock(name: str) -> Iterator[None]:
+    """One render per song at a time.
+
+    The studio's MASTER ERSTELLEN and Claude's `uv run render` may start the same song
+    together; both would write and delete output/<name>.wav and .midi. The second waits.
+    """
+    OUT.mkdir(exist_ok=True)
+    lock = OUT / f".{name}.lock"
+    deadline = time.monotonic() + LOCK_WAIT
+    told = False
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if _lock_is_stale(lock):
+                lock.unlink(missing_ok=True)
+                continue
+            if time.monotonic() > deadline:
+                raise SongError(f"{name} wird schon gerendert (oder {rel(lock)} ist übrig geblieben).") from None
+            if not told:
+                print("  wartet: dieser Song wird gerade schon gerendert …", flush=True)
+                told = True
+            time.sleep(0.5)
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def render(song: Path, sf: Path, lufs: float) -> Path:
     OUT.mkdir(exist_ok=True)
+    print(f"\n♪ {rel(song)}", flush=True)
+    with song_lock(song.stem):
+        return _render(song, sf, lufs)
+
+
+def _render(song: Path, sf: Path, lufs: float) -> Path:
     name = song.stem
     base = f"output/{name}"
-    print(f"\n♪ {rel(song)}", flush=True)
 
     # 0) Sicherheit: kein Scheme-Code, kein \include (LilyPond hat kein -dsafe mehr)
     try:
