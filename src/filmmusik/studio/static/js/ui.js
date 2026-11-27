@@ -13,7 +13,9 @@ export function el(spec, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
+    else if (k === "style" && typeof v === "object") {
+      for (const [prop, val] of Object.entries(v)) node.style.setProperty(prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), val);
+    }
     else if (k === "dataset") Object.assign(node.dataset, v);
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -69,3 +71,23 @@ export function initTooltips() {
   document.addEventListener("mousedown", hide);
   document.addEventListener("keydown", hide);
 }
+
+/** LCARS colour per instrument group (CSS custom property). */
+export const GROUP_COLOR = {
+  streicher: "--c3",
+  holz: "--c5",
+  blech: "--c2",
+  schlagwerk: "--c4",
+  tasten: "--c1",
+  band: "--c6",
+  elektro: "--c3",
+  sonstige: "--c7",
+};
+export const groupVar = (g) => `var(${GROUP_COLOR[g] || "--c7"})`;
+
+/** Read a CSS colour (for canvas drawing). */
+export const cssColor = (name) => getComputedStyle(document.body).getPropertyValue(name).trim() || "#fff";
+
+/** German note name for a MIDI pitch: 69 -> "A4", 70 -> "B4" (= b flat), 71 -> "H4". */
+const NAMES = ["C", "CIS", "D", "ES", "E", "F", "FIS", "G", "GIS", "A", "B", "H"];
+export const noteName = (p) => `${NAMES[p % 12]}${Math.floor(p / 12) - 1}`;

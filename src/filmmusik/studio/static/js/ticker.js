@@ -1,16 +1,24 @@
 // Footer number columns (reference image 1, bottom). Shows real data only:
 // song facts when idle, the render log while mastering, played notes during playback.
 
-import { currentSong, on, state } from "./core.js";
-import { $, el, pad, upper } from "./ui.js";
+import { currentSong, notes, on, state } from "./core.js";
+import { player, position } from "./player.js";
+import { $, el, noteName, pad, upper } from "./ui.js";
 
 const MAX = 40;
 let items = [];
 
+let pending = false;
+
 export function push(text, cls = "") {
   items.push({ text, cls });
   if (items.length > MAX) items = items.slice(-MAX);
-  render();
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    render();
+  });
 }
 
 export function clear() {
@@ -46,5 +54,21 @@ export function initTicker() {
   on("ws:master_done", (m) => m.name === state.current && push(m.ok ? "MASTER FERTIG" : "MASTER FEHLGESCHLAGEN", m.ok ? "" : "err"));
   on("song:update", (s) => {
     if (!state.mastering.size && !state.playing) idle(currentSong() || s);
+  });
+
+  // while playing: every note as "bar · instrument · note · velocity"
+  const names = new Map();
+  on("notes", (d) => {
+    names.clear();
+    for (const t of d.tracks || []) names.set(t.channel, upper(t.name));
+  });
+  on("note", ({ channel, midiNote, velocity }) => {
+    if (!player.playing || player.mode !== "live") return;
+    const p = position(notes.data, player.time);
+    const what = channel === 9 ? `NR ${midiNote}` : noteName(midiNote);
+    push(`${pad(p.bar)} · ${names.get(channel) || `KANAL ${channel + 1}`} · ${what} · ${pad(velocity, 3)}`);
+  });
+  on("transport", (pl) => {
+    if (!pl.playing && !state.mastering.size) idle(currentSong());
   });
 }

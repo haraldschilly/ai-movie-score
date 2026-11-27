@@ -1,12 +1,17 @@
 // Klangbrücke – entry point: connects to the studio server and wires all panels.
 
-import { connect, emit, on, select, setSongs, state, updateSong } from "./core.js";
+import { connect, emit, loadNotes, on, select, setSongs, state, updateSong } from "./core.js";
+import { initAnalysis } from "./analysis.js";
 import { followLatest, initBridge } from "./bridge.js";
 import { initEditor } from "./editor.js";
+import { initMixer } from "./mixer.js";
+import { initPlayer } from "./player.js";
 import { initScore } from "./score.js";
 import { blip } from "./sfx.js";
 import { initSongList } from "./songlist.js";
 import { initTicker } from "./ticker.js";
+import { initTracks } from "./tracks.js";
+import { initTransport } from "./transport.js";
 import { initTooltips } from "./ui.js";
 
 initTooltips();
@@ -14,7 +19,15 @@ initBridge();
 initSongList();
 initScore();
 initEditor();
+initPlayer();
+initTransport();
+initMixer();
+initTracks();
+initAnalysis();
 initTicker();
+
+on("song:select", loadNotes);
+on("song:update", loadNotes);
 
 // --- server events -------------------------------------------------------
 on("ws:hello", (m) => {

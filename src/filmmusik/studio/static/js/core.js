@@ -111,3 +111,17 @@ export function connect() {
     retry = Math.min(retry * 2, 8000);
   };
 }
+
+// --- notes.json of the current song (tracks, tempo map, bars) ---------------
+export const notes = { key: null, data: null };
+
+export async function loadNotes(song) {
+  if (!song?.engrave?.score_version) return;
+  const key = `${song.name}@${song.engrave.score_version}`;
+  if (key === notes.key) return;
+  const r = await api(songUrl(song.name, "notes"));
+  if (!r.ok || state.current !== song.name) return;
+  notes.key = key;
+  notes.data = r.data;
+  emit("notes", r.data);
+}

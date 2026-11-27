@@ -19,3 +19,25 @@ export function masterBus() {
   audioCtx();
   return master;
 }
+
+let analyser = null;
+
+/** One analyser on the master bus, shared by the level meter and the spectrum. */
+export function masterAnalyser() {
+  if (!analyser) {
+    analyser = audioCtx().createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.72;
+    masterBus().connect(analyser);
+  }
+  return analyser;
+}
+
+/** Level of an analyser as 0 … 1 (‑48 dB … 0 dB, RMS). */
+export function level(an, buf) {
+  an.getFloatTimeDomainData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+  const db = 20 * Math.log10(Math.sqrt(sum / buf.length) + 1e-9);
+  return Math.max(0, Math.min(1, (db + 48) / 48));
+}
