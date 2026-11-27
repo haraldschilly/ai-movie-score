@@ -43,6 +43,20 @@ BLOCKED = {
     "after a string": '\\header { title = "ok" } #(system "x")',
     "after a comment": '% harmless\n#(system "x")',
     "after a block comment": "%{ harmless %}#(system \"x\")",
+    # found in the second review: Guile reads more after # than a naive scanner thinks
+    "datum comment after ##": 'x = ##; 1 (system "x")',
+    "block comment after ##": 'x = ##| " |# (system "x")\n% "',
+    "bytevector after ##": 'x = ##u8(1 ; "\n)\n#(system "x")\n% "',
+    "space after #'": "x = #' (a ; \"\n)\n#(system \"x\")\n% \"",
+    "newline after #'": "x = #'\n(a ; \"\n)\n#(system \"x\")\n% \"",
+    "bracket after #'": "x = #'[a]",
+    "nested quote after #'": "x = #''a",
+    "name glued to a comment": "x = #UP%{\n#(system \"x\") %}",
+    "output-filename as a string": '"output-filename" = "/tmp/x"',
+    "output-filename in paper": '\\paper { "output-filename" = "/tmp/x" }',
+    "output-filename spelled with an escape": '"\\x6futput-filename" = "/tmp/x"',
+    "output-filename quoted": "x = #'output-filename",
+    "unterminated string": '\\header { title = "oops }',
 }
 
 ALLOWED = {
@@ -51,8 +65,10 @@ ALLOWED = {
     "symbols": "\\override Stem.direction = #UP \\override X.y = #'center",
     "pair": "\\override X.y = #'(1 . 2)",
     "string value": '\\override X.y = #"hi"',
-    "char": "#\\a",
-    "code in a string": '\\header { title = "Kosten: 5$ #(nix) \\include" }',
+    "booleans long": "x = ##true y = ##false",
+    "fraction": "x = #3/4",
+    "nested list": "x = #'(a \"b\" (1 2) . c)",
+    "code in a string": '\\header { title = "Kosten: 5$ #(nix) %{ x" }',
     "escaped quote in string": '\\header { title = "sagt \\"#(x)\\"" }',
     "code in comments": "% #(system \"x\")\n%{ $x \\include %}\nc'4",
     "umlauts": 'instrumentName = "Fläche" % ä ö ü ß',
@@ -92,3 +108,61 @@ def test_position_is_reported() -> None:
     with pytest.raises(UnsafeLy) as e:
         check_source("c'4 d'4\n  e'4 $x")
     assert (e.value.line, e.value.col) == (2, 7)
+
+
+# --- differential: what real LilyPond does ------------------------------------------------
+# Each sample tries to touch CANARY (code execution) or to write the score to OUTSIDE
+# (redirected output). If LilyPond really does it, check_source must refuse the sample.
+# This is the test that catches scanner/Guile disagreements.
+
+ATTACKS = {
+    "plain call": '#(system "touch CANARY")',
+    "dollar": '$(system "touch CANARY")',
+    "datum comment after ##": 'x = ##; 1 (system "touch CANARY")',
+    "block comment after ##": 'x = ##| " |# (system "touch CANARY")\n% "',
+    "bytevector after ##": 'x = ##u8(1 ; "\n)\n#(system "touch CANARY")\n% "',
+    "space after #'": "x = #' (a ; \"\n)\n#(system \"touch CANARY\")\n% \"",
+    "newline after #'": "x = #'\n(a ; \"\n)\n#(system \"touch CANARY\")\n% \"",
+    "name glued to a comment": "x = #UP%{\n#(system \"touch CANARY\") %}",
+    "output-filename as a string": '"output-filename" = "OUTSIDE"',
+    "output-filename in paper": '\\paper { "output-filename" = "OUTSIDE" }',
+    "output-filename word": "\\paper { output-filename = \"OUTSIDE\" }",
+    "bookOutputName": '\\bookOutputName "OUTSIDE"',
+}
+
+
+@pytest.mark.parametrize("attack", ATTACKS.values(), ids=ATTACKS.keys())
+def test_real_lilypond_agrees(attack: str, tmp_path: Path) -> None:
+    import subprocess
+
+    from filmmusik.tools import lilypond_exe
+
+    canary, outside = tmp_path / "pwned", tmp_path / "outside"
+    src = '\\version "2.24.0"\n' + attack.replace("CANARY", str(canary)).replace("OUTSIDE", str(outside)) \
+        + "\n{ c'1 }\n"
+    song = tmp_path / "song.ly"
+    song.write_text(src, encoding="utf-8")
+    (tmp_path / "out").mkdir()
+    subprocess.run([lilypond_exe(), "--loglevel=ERROR", "-o", str(tmp_path / "out" / "song"), str(song)],
+                   cwd=tmp_path, capture_output=True, timeout=60)
+    did_harm = canary.exists() or any(tmp_path.glob("outside*"))
+    try:
+        check_source(src)
+        refused = False
+    except UnsafeLy:
+        refused = True
+    assert refused or not did_harm, "LilyPond führt das aus, aber lysafe lässt es durch"
+
+
+def test_attack_harness_works(tmp_path: Path) -> None:
+    """The plain call must really run, otherwise the test above proves nothing."""
+    import subprocess
+
+    from filmmusik.tools import lilypond_exe
+
+    canary = tmp_path / "pwned"
+    song = tmp_path / "song.ly"
+    song.write_text(f'\\version "2.24.0"\n#(system "touch {canary}")\n{{ c\'1 }}\n', encoding="utf-8")
+    subprocess.run([lilypond_exe(), "--loglevel=ERROR", "-o", str(tmp_path / "song"), str(song)],
+                   cwd=tmp_path, capture_output=True, timeout=60)
+    assert canary.exists()

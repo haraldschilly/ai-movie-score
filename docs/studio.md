@@ -162,9 +162,13 @@ Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch n
 **Songs sind Programme.** In einer `.ly`-Datei startet `#(…)` oder `$…` Scheme-Code, und der kann
 Shell-Befehle ausführen. LilyPond hat seit 2.23.12 kein `-dsafe` mehr. Deshalb prüft
 `src/filmmusik/lysafe.py` jede Datei, bevor LilyPond sie sieht, in `uv run render` und in der
-Live-Vorschau: erlaubt sind nur Scheme-*Werte* (`##f`, `#1`, `#'sym`, `#'(a b)`, `#"text"`, `#UP`),
-abgelehnt werden `#(`, `` #` ``, `#,`, `#{`, `$`, `\include`, `\verbatim-file`, `\epsfile`,
-`\postscript` und Ausgabeumleitungen. Die Vorschau zeigt den Grund wie einen LilyPond-Fehler mit
+Live-Vorschau. Sie ist eine Positivliste: nach `#` sind nur Scheme-*Werte* erlaubt (`##t`/`##f`,
+`#1`, `#3/4`, `#UP`, `#"text"`, `#'sym`, `#'(a "b" 1)`), ohne Leerzeichen und so, dass sie genau
+dort enden, wo Guile sie enden lässt. Alles andere wird abgelehnt (`#(`, `# (`, `##;`, `#|`, `#'[` …),
+ebenso `$`, `\include`, `\verbatim-file`, `\epsfile`, `\postscript` und Ausgabeumleitungen
+(`\bookOutputName`, `output-filename`, auch als `"output-filename"` geschrieben). `tests/test_lysafe.py`
+lässt jede Angriffsprobe zusätzlich durch das echte LilyPond laufen: was dort Code ausführt oder
+woanders hinschreibt, muss die Prüfung ablehnen. Die Vorschau zeigt den Grund wie einen LilyPond-Fehler mit
 Zeile; Write/Edit im Chat lehnen solchen Inhalt schon vorher ab. Braucht ein Song wirklich
 Scheme-Code, rendert ihn ein Erwachsener von Hand mit LilyPond.
 Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`), `lysafe.py` und `server.py`
@@ -273,7 +277,7 @@ andere Bildschirmgrößen (gebaut für 1366 × 768 bis 1920 × 1080), Touch-Bedi
 - Es läuft immer nur ein Chat-Gespräch; zwei Browser-Tabs sehen dasselbe Gespräch.
 - Die Kindersicherung ist eine Positivliste für Werkzeuge. Inhaltlich prüft sie nur, dass ein Song
   keinen Code ausführt (`lysafe.py`); was musikalisch drinsteht, regeln AGENTS.md und Claude selbst.
-  `lysafe.py` ist eine Prüfung, keine Sandbox: Scheme-Werte wie `#red` werden noch nachgeschlagen.
+  `lysafe.py` ist eine Prüfung, keine Sandbox (Sandbox und Prüf-/Lese-Lücke: siehe Issues).
 
 ## Bewusst nicht in v1
 

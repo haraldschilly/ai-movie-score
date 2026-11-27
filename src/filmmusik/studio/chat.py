@@ -103,7 +103,7 @@ def _song_file(path: str | None) -> Path | None:
 
 _SAFE_ARG = re.compile(r"^[A-Za-z0-9_./*=:-]+$")
 # a song for `uv run render`: name, songs/<name>.ly, or a glob without directories (besides songs/)
-_SONG_GLOB = re.compile(r"^(songs/)?[A-Za-z0-9_*?-]*\*[A-Za-z0-9_*?-]*(\.ly)?$")
+_SONG_GLOB = re.compile(r"^(songs/)?[A-Za-z0-9_*?-]*\*[A-Za-z0-9_*?-]*\.ly$")
 _NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
 # options for git log/status/diff/show: an allowlist (git accepts abbreviated long options,
 # and options like --no-index or --output reach outside the repo)
@@ -113,6 +113,19 @@ _GIT_READ_FLAG = re.compile(
     r"--reverse|--follow|-\d+|-n\d*|-U\d+|--max-count=\d+|"
     r"--(?:since|until|after|before|author|grep|format|pretty)=[^\s]*)$"
 )
+
+
+def _git_arg_ok(a: str) -> bool:
+    """A revision (HEAD, main, abc123, HEAD:songs/x.ly) or a path inside the repo.
+
+    git diff switches to --no-index on its own when a path lies outside the work tree,
+    so `git diff /etc/hostname /dev/null` would print any file.
+    """
+    if not _SAFE_ARG.match(a):
+        return False
+    if ":" in a:  # <rev>:<path> reads from git's own objects
+        return not a.startswith(("/", ".")) and ".." not in a.split(":", 1)[1].split("/")
+    return _inside(a, ROOT) is not None
 
 
 def _render_args_ok(args: list[str]) -> bool:
@@ -221,7 +234,7 @@ def _part_ok(argv: list[str]) -> bool:
             i += 1
         return has_msg
     if argv[:2] in (["git", "log"], ["git", "status"], ["git", "diff"], ["git", "show"]):
-        return all(_GIT_READ_FLAG.match(a) if a.startswith("-") else _SAFE_ARG.match(a) for a in argv[2:])
+        return all(_GIT_READ_FLAG.match(a) if a.startswith("-") else _git_arg_ok(a) for a in argv[2:])
     return False
 
 

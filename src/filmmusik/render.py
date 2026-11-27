@@ -75,6 +75,7 @@ def resolve_songs(args: list[str]) -> list[Path]:
     for a in args:
         if any(c in a for c in "*?["):
             hits = sorted(Path(p) for p in glob.glob(a)) or sorted(SONGS.glob(Path(a).name))
+            hits = [h for h in hits if h.is_file() and h.suffix == ".ly"]  # `*` must not render README.md
             if not hits:
                 raise SongError(f"Nichts gefunden für {a}")
             out += hits
