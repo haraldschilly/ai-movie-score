@@ -9,6 +9,7 @@ import { showView, toggleSplit } from "./bridge.js";
 import { $, el, upper } from "./ui.js";
 
 const XLINK = "http://www.w3.org/1999/xlink";
+const SVG_NS = "http://www.w3.org/2000/svg";
 let loadedVersion = null;
 let anchorsByLine = new Map();
 let source = "";
@@ -98,16 +99,18 @@ export function initScore() {
   // The SVG comes from a song file that Claude or a kid wrote, and LilyPond copies some
   // strings into it unescaped (e.g. \with-url "x\" onclick=\"…"). It goes into this page,
   // so strip anything that could run script or load something.
+  // Allowlist: only the elements LilyPond's SVG backend writes (no script, SMIL,
+  // foreignObject, image, use …), no on… handlers, no links to elsewhere.
+  const SVG_OK = new Set(["svg", "g", "path", "rect", "line", "polygon", "polyline", "circle",
+    "ellipse", "text", "tspan", "a", "style", "title", "desc", "defs"]);
   function sanitize(svg) {
-    for (const bad of svg.querySelectorAll("script, foreignObject, iframe, object, embed, image, animate, set")) {
-      bad.remove();
+    for (const node of [...svg.querySelectorAll("*")]) {
+      if (node.namespaceURI !== SVG_NS || !SVG_OK.has(node.localName)) node.remove();
     }
     for (const node of [svg, ...svg.querySelectorAll("*")]) {
       for (const attr of [...node.attributes]) {
-        const name = attr.name.toLowerCase();
-        const local = attr.localName.toLowerCase();
-        if (name.startsWith("on")) node.removeAttributeNode(attr);
-        else if (local === "href" && !attr.value.startsWith("#")) node.removeAttributeNode(attr);
+        const name = attr.localName.toLowerCase();
+        if (name.startsWith("on") || name === "href" || name === "base") node.removeAttributeNode(attr);
       }
     }
   }
