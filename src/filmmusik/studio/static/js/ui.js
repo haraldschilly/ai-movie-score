@@ -3,11 +3,13 @@
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-/** el("div.block.grow", {onclick}, "Text", child) */
+/** el("div.block.grow#id", {onclick}, "Text", child) */
 export function el(spec, attrs = {}, ...children) {
-  const [tag, ...classes] = spec.split(".");
+  const [head, id] = spec.split("#");
+  const [tag, ...classes] = head.split(".");
   const node = document.createElement(tag || "div");
   if (classes.length) node.className = classes.join(" ");
+  if (id) node.id = id;
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith("on")) node.addEventListener(k.slice(2), v);

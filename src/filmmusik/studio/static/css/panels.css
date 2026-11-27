@@ -26,3 +26,52 @@
 
 /* ---------- Konsole ------------------------------------------------- */
 #wheel { width: min(100%, 176px); aspect-ratio: 1; }
+
+/* ---------- Partitur ------------------------------------------------ */
+.view-score { gap: 8px; }
+.score-scroll {
+  flex: 1; min-height: 0; overflow: auto;
+  padding: 10px 14px; border-left: 10px solid var(--c3);
+  scrollbar-width: thin; scrollbar-color: var(--c4) #000;
+}
+.score-paper { width: var(--score-w, 100%); max-width: none; color: var(--score-ink); cursor: crosshair; }
+.score-paper svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* every note is a link from LilyPond: line/column in the .ly file */
+.score-paper a.note { cursor: pointer; pointer-events: bounding-box; transition: color 0.1s; }
+.score-paper a.note:hover { color: var(--c6); }
+.score-paper a.note.cur { color: var(--c5); }
+.score-paper a.note.sel { color: var(--c2); }
+.score-foot { display: flex; align-items: center; gap: var(--seam); height: 34px; }
+.score-readout { display: flex; align-items: stretch; height: 30px; gap: var(--seam); min-width: 0; }
+.score-readout .label { display: flex; align-items: center; padding: 0 12px; border-radius: 15px 0 0 15px; background: var(--c3); color: var(--ink); font-size: 13px; text-transform: uppercase; }
+.score-readout .value { display: flex; align-items: center; color: var(--c5); font-size: 17px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.score-foot .spacer { flex: 1; }
+.score-foot .pill { min-height: 30px; }
+.zoom-val { min-width: 40px; text-align: center; font-size: 22px; color: var(--c2); }
+
+/* ---------- Code ---------------------------------------------------- */
+:root { --code-font: ui-monospace, "DejaVu Sans Mono", "Cascadia Mono", Consolas, Menlo, monospace; }
+.view-code { gap: 6px; }
+.code-bar { display: flex; align-items: center; gap: var(--seam); height: 34px; text-transform: uppercase; }
+.code-bar .spacer { flex: 1; }
+.code-file { color: var(--c3); font-size: 16px; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.code-where { color: var(--c5); font-size: 15px; white-space: nowrap; margin-right: 8px; }
+.code-status { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; font-size: 13px; color: var(--ink); background: var(--ok); white-space: nowrap; }
+.code-status.dirty { background: var(--c5); }
+.code-bar .pill { min-height: 30px; }
+.code-save { --pc: var(--c2); }
+.pill.pulse { animation: pulse 1.1s ease-in-out infinite; }
+.code-conflict { display: none; align-items: center; gap: 8px; padding: 5px 6px 5px 16px; border-radius: 20px; background: var(--c5); color: var(--ink); font-size: 15px; text-transform: uppercase; }
+.code-conflict.show { display: flex; }
+.code-conflict .msg { flex: 1; }
+.code-conflict .pill { --pc: var(--c7); min-height: 30px; }
+.code-host { flex: 1; min-height: 0; border-left: 10px solid var(--c4); }
+
+/* Partitur und Code nebeneinander */
+.stage-body.split #view-score { flex: 1.15 1 0; }
+.stage-body.split #view-code { flex: 1 1 0; }
+.stage-body.split { gap: 14px; --code-size: 15px; }
+
+/* ---------- Songliste: ungespeicherte Änderungen ------------------- */
+.song-row { position: relative; }
+.song-row.draft .name::before { content: "●"; margin-right: auto; color: var(--alert); font-size: 13px; }

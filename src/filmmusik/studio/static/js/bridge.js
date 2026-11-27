@@ -84,11 +84,28 @@ export function initBridge() {
   on("status", renderLeds);
   on("link", renderLeds);
   on("chat:state", renderLeds);
-  on("view", (v) => {
-    for (const tab of $$(".topbar .tab")) tab.classList.toggle("is-active", tab.dataset.view === v);
-    for (const view of $$(".stage .view")) view.classList.toggle("show", view.id === `view-${v}`);
-  });
+  on("view", layoutViews);
+  on("split", layoutViews);
+  layoutViews();
   renderLeds();
+}
+
+/** Score and code side by side when the split preference is on. */
+function layoutViews() {
+  const v = state.view;
+  const split = state.prefs.split && v === "score";
+  for (const tab of $$(".topbar .tab")) tab.classList.toggle("is-active", tab.dataset.view === v);
+  for (const view of $$(".stage .view")) {
+    const id = view.id.replace("view-", "");
+    view.classList.toggle("show", id === v || (split && id === "code"));
+  }
+  $(".stage-body").classList.toggle("split", split);
+}
+
+export function toggleSplit() {
+  state.prefs.split = !state.prefs.split;
+  savePrefs();
+  emit("split", state.prefs.split);
 }
 
 export function showView(view) {

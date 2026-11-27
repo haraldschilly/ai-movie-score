@@ -14,7 +14,14 @@ export const state = {
 };
 
 function loadPrefs() {
-  const defaults = { follow: true, palette: "abendrot", sounds: true, engineer: false, last: null };
+  const defaults = {
+    follow: true,
+    palette: "abendrot",
+    sounds: true,
+    engineer: false,
+    split: window.innerWidth >= 1600, // score and code side by side on big screens
+    last: null,
+  };
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem("klangbruecke") || "{}") };
   } catch {

@@ -2,6 +2,8 @@
 
 import { connect, emit, on, select, setSongs, state, updateSong } from "./core.js";
 import { followLatest, initBridge } from "./bridge.js";
+import { initEditor } from "./editor.js";
+import { initScore } from "./score.js";
 import { blip } from "./sfx.js";
 import { initSongList } from "./songlist.js";
 import { initTicker } from "./ticker.js";
@@ -10,6 +12,8 @@ import { initTooltips } from "./ui.js";
 initTooltips();
 initBridge();
 initSongList();
+initScore();
+initEditor();
 initTicker();
 
 // --- server events -------------------------------------------------------

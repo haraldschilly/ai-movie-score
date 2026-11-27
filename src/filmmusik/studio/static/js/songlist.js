@@ -4,6 +4,8 @@ import { on, select, state } from "./core.js";
 import { blip } from "./sfx.js";
 import { $, el, pad, upper } from "./ui.js";
 
+const drafts = new Set(); // songs with unsaved edits in the code view
+
 export function initSongList() {
   const rows = $("#songrows");
 
@@ -30,6 +32,8 @@ export function initSongList() {
         row.classList.toggle("active", s.name === state.current);
         row.classList.toggle("busy", state.engraving === s.name || state.mastering.has(s.name));
         row.classList.toggle("error", Boolean(errors));
+        row.classList.toggle("draft", drafts.has(s.name));
+        if (drafts.has(s.name)) row.dataset.tip += " (nicht gespeichert)";
         return row;
       }),
     );
@@ -40,4 +44,10 @@ export function initSongList() {
   on("song:select", render);
   on("engraving", render);
   on("mastering", render);
+  on("editor:dirty", ({ name, dirty }) => {
+    if (dirty === drafts.has(name)) return;
+    if (dirty) drafts.add(name);
+    else drafts.delete(name);
+    render();
+  });
 }
