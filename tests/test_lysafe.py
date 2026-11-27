@@ -60,6 +60,7 @@ BLOCKED = {
     # third review
     "carriage return ends a comment": '% hi\r#(system "x")',
     "alias of bookOutputName": 'foo = #bookOutputName\n\\foo "/tmp/x"',
+    "with-url": '\\markup \\with-url "x) mark_URI (/tmp/x)(w) file closefile %" "k"',
     "unknown bare name": "x = #system",
     "bookOutputName as a string": '\\header { title = "bookOutputName" }',
 }
@@ -137,6 +138,9 @@ ATTACKS = {
     "bookOutputName": '\\bookOutputName "OUTSIDE"',
     "carriage return ends a comment": '% hi\r#(system "touch CANARY")',
     "alias of bookOutputName": 'foo = #bookOutputName\n\\foo "OUTSIDE"',
+    # PostScript injection; Ghostscript runs with -dNOSAFER (default backend, as LilyPond ships)
+    "with-url into PostScript":
+        '\\markup \\with-url "x) mark_URI (CANARY)(w) file dup (x) writestring closefile %" "k"',
 }
 
 
@@ -175,3 +179,23 @@ def test_attack_harness_works(tmp_path: Path) -> None:
     subprocess.run([lilypond_exe(), "--loglevel=ERROR", "-o", str(tmp_path / "song"), str(song)],
                    cwd=tmp_path, capture_output=True, timeout=60)
     assert canary.exists()
+
+
+def test_render_backend_ignores_postscript_injection(tmp_path: Path) -> None:
+    """Second line of defence: even if a \\with-url slipped past lysafe, render's PDF
+    comes from Cairo, so no Ghostscript ever sees the injected PostScript."""
+    import subprocess
+
+    from filmmusik.render import LILYPOND_PDF
+    from filmmusik.tools import lilypond_exe
+
+    canary = tmp_path / "pwned"
+    song = tmp_path / "song.ly"
+    song.write_text('\\version "2.24.0"\n'
+                    f'\\markup \\with-url "x) mark_URI ({canary})(w) file dup (x) writestring closefile %" "k"\n'
+                    "{ c'1 }\n", encoding="utf-8")
+    r = subprocess.run([lilypond_exe(), *LILYPOND_PDF, "--loglevel=ERROR", "-o", str(tmp_path / "song"), str(song)],
+                       cwd=tmp_path, capture_output=True, timeout=60)
+    assert r.returncode == 0
+    assert (tmp_path / "song.pdf").exists()
+    assert not canary.exists()

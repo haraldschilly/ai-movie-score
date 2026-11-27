@@ -84,6 +84,7 @@ export function initScore() {
       if (!anchorsByLine.has(line)) anchorsByLine.set(line, []);
       anchorsByLine.get(line).push(a);
     }
+    sanitize(svg);
     paper.replaceChildren(document.importNode(svg, true));
     // re-collect the live (imported) anchors
     anchorsByLine = new Map();
@@ -91,6 +92,23 @@ export function initScore() {
       const line = Number(a.dataset.line);
       if (!anchorsByLine.has(line)) anchorsByLine.set(line, []);
       anchorsByLine.get(line).push(a);
+    }
+  }
+
+  // The SVG comes from a song file that Claude or a kid wrote, and LilyPond copies some
+  // strings into it unescaped (e.g. \with-url "x\" onclick=\"…"). It goes into this page,
+  // so strip anything that could run script or load something.
+  function sanitize(svg) {
+    for (const bad of svg.querySelectorAll("script, foreignObject, iframe, object, embed, image, animate, set")) {
+      bad.remove();
+    }
+    for (const node of [svg, ...svg.querySelectorAll("*")]) {
+      for (const attr of [...node.attributes]) {
+        const name = attr.name.toLowerCase();
+        const local = attr.localName.toLowerCase();
+        if (name.startsWith("on")) node.removeAttributeNode(attr);
+        else if (local === "href" && !attr.value.startsWith("#")) node.removeAttributeNode(attr);
+      }
     }
   }
 

@@ -168,7 +168,10 @@ Farben wie `#red`, weil ein beliebiger Name eine Funktion sein kann, die ein Ali
 ohne Leerzeichen und so, dass sie genau dort enden, wo Guile sie enden lässt. Ein `%`-Kommentar
 endet wie bei LilyPond auch an einem einzelnen `\r`. Alles andere wird abgelehnt (`#(`, `# (`, `##;`, `#|`, `#'[` …),
 ebenso `$`, `\include`, `\verbatim-file`, `\epsfile`, `\postscript` und Ausgabeumleitungen
-(`\bookOutputName`, `output-filename`, auch als `"output-filename"` geschrieben). `tests/test_lysafe.py`
+(`\bookOutputName`, `output-filename`, auch als `"output-filename"` geschrieben) und `\with-url`
+(LilyPond kopiert dessen Text roh ins PostScript und ins SVG). Zweite Verteidigungslinie: `render`
+erzeugt das PDF mit Cairo (`-dbackend=cairo`) statt über Ghostscript, das LilyPond mit `-dNOSAFER`
+startet, und das Studio entfernt aus dem Vorschau-SVG Skripte, `on…`-Attribute und fremde Links. `tests/test_lysafe.py`
 lässt jede Angriffsprobe zusätzlich durch das echte LilyPond laufen: was dort Code ausführt oder
 woanders hinschreibt, muss die Prüfung ablehnen. Die Vorschau zeigt den Grund wie einen LilyPond-Fehler mit
 Zeile; Write/Edit im Chat lehnen solchen Inhalt schon vorher ab. Braucht ein Song wirklich

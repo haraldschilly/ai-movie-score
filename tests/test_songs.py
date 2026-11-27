@@ -40,7 +40,8 @@ def test_follows_agents_rules(song: Path) -> None:
 @pytest.mark.parametrize("song", SONG_FILES, ids=ids)
 def test_compiles_without_warnings(song: Path, tmp_path: Path) -> None:
     r = subprocess.run(
-        [lilypond_exe(), "--loglevel=WARN", "-o", str(tmp_path / song.stem), str(song.relative_to(ROOT))],
+        [lilypond_exe(), *render_mod.LILYPOND_PDF, "--loglevel=WARN", "-o", str(tmp_path / song.stem),
+         str(song.relative_to(ROOT))],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     assert r.returncode == 0, r.stderr

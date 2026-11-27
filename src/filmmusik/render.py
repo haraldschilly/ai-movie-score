@@ -89,6 +89,10 @@ def resolve_songs(args: list[str]) -> list[Path]:
     return [p.resolve() for p in out]
 
 
+# PDF straight from Cairo instead of PostScript + Ghostscript: LilyPond runs Ghostscript with
+# -dNOSAFER, so any text that reaches the PostScript unescaped could read and write files.
+LILYPOND_PDF = ["-dbackend=cairo", "--pdf"]
+
 LOCK_WAIT = 300  # seconds a second render of the same song waits for the first
 LOCK_STALE = 900  # a lock older than this is left over from a killed render
 
@@ -162,7 +166,7 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
         raise SongError(f"{rel(song)}: {e}") from None
 
     # 1) Noten (PDF) + MIDI
-    r = run([lilypond_exe(), "--loglevel=WARN", "-o", base, song], check=False,
+    r = run([lilypond_exe(), *LILYPOND_PDF, "--loglevel=WARN", "-o", base, song], check=False,
             capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.stderr.strip():
         print(r.stderr.strip())

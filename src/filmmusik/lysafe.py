@@ -17,7 +17,8 @@ where the Scheme part stops:
 
 Everything else after `#` is refused (`#(`, `# (`, `#;`, `#|`, `##u8(`, `#'[` …),
 as are `$`, `\\include`, commands that read files (`\\verbatim-file`, `\\epsfile`,
-`\\image`, `\\postscript`) and anything that chooses where output goes
+`\\image`, `\\postscript`), `\\with-url` (its text lands raw in PostScript and SVG) and anything
+that chooses where output goes
 (`\\bookOutputName`, `output-filename`, also written as a string).
 
 This is a check, not a sandbox; if a song really needs Scheme code, a grown-up
@@ -32,6 +33,9 @@ from pathlib import Path
 
 _BLOCKED_COMMANDS = {
     "include", "verbatim-file", "epsfile", "image", "postscript", "bookOutputName", "bookOutputSuffix",
+    # copies its text unescaped into PostScript (Ghostscript runs with -dNOSAFER: file access)
+    # and into the SVG preview (onclick=…)
+    "with-url",
 }
 # refused anywhere: as a word, in a name and inside a text
 _BLOCKED_WORDS = ("output-filename", "output-suffix", "bookOutputName", "bookOutputSuffix")
