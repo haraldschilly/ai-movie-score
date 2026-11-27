@@ -82,7 +82,9 @@ macOS/Linux `curl -LsSf https://astral.sh/uv/install.sh | sh`.
 ## Noten in LaTeX
 
 Die `.ly`-Dateien lassen sich mit dem Paket
-[`lyluatex`](https://ctan.org/pkg/lyluatex) direkt einbinden (mit `lualatex` kompilieren):
+[`lyluatex`](https://ctan.org/pkg/lyluatex) direkt einbinden (mit `lualatex` kompilieren).
+Achtung: Dabei ruft LaTeX LilyPond ohne die Sicherheitsprüfung von `render` auf (`lysafe.py`);
+nur für Songs verwenden, denen du vertraust (z. B. selbst geschriebene oder geprüfte):
 
 ```latex
 \usepackage{lyluatex}

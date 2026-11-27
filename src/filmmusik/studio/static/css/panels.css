@@ -37,6 +37,7 @@
 }
 .score-paper { width: var(--score-w, 100%); max-width: none; color: var(--score-ink); cursor: crosshair; }
 .score-paper svg { display: block; width: 100%; height: auto; overflow: visible; }
+.score-paper tspan { white-space: pre; } /* LilyPond's own <style> is removed by sanitize() */
 /* every note is a link from LilyPond: line/column in the .ly file */
 .score-paper a.note { cursor: pointer; pointer-events: bounding-box; transition: color 0.1s; }
 .score-paper a.note:hover { color: var(--c6); }

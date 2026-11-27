@@ -91,7 +91,9 @@ def resolve_songs(args: list[str]) -> list[Path]:
 
 # PDF straight from Cairo instead of PostScript + Ghostscript: LilyPond runs Ghostscript with
 # -dNOSAFER, so any text that reaches the PostScript unescaped could read and write files.
-LILYPOND_PDF = ["-dbackend=cairo", "--pdf"]
+# No point-and-click links either: they hold the absolute path of the song (home folder,
+# on Windows the user name), which kids would pass on with every PDF.
+LILYPOND_PDF = ["-dbackend=cairo", "--pdf", "-dno-point-and-click"]
 
 LOCK_WAIT = 300  # seconds a second render of the same song waits for the first
 LOCK_STALE = 900  # a lock older than this is left over from a killed render

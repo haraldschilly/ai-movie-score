@@ -99,18 +99,25 @@ export function initScore() {
   // The SVG comes from a song file that Claude or a kid wrote, and LilyPond copies some
   // strings into it unescaped (e.g. \with-url "x\" onclick=\"…"). It goes into this page,
   // so strip anything that could run script or load something.
-  // Allowlist: only the elements LilyPond's SVG backend writes (no script, SMIL,
-  // foreignObject, image, use …), no on… handlers, no links to elsewhere.
+  // Allowlist of what LilyPond's SVG backend writes. Some song strings reach the SVG
+  // unescaped (lysafe refuses the known ways), so nothing here may run script, load a
+  // URL or style the page: no <style>, no style/href/on… attributes, no url(…) values.
   const SVG_OK = new Set(["svg", "g", "path", "rect", "line", "polygon", "polyline", "circle",
-    "ellipse", "text", "tspan", "a", "style", "title", "desc", "defs"]);
+    "ellipse", "text", "tspan", "a", "title", "desc", "defs"]);
+  const ATTR_OK = new Set(["transform", "fill", "d", "width", "height", "x", "y", "rx", "ry", "r",
+    "cx", "cy", "x1", "y1", "x2", "y2", "points", "stroke", "stroke-width", "stroke-linecap",
+    "stroke-linejoin", "stroke-dasharray", "font-family", "font-size", "font-weight", "font-style",
+    "text-anchor", "color", "version", "viewbox", "preserveaspectratio", "xmlns", "xmlns:xlink",
+    "class", "role", "aria-label"]);
   function sanitize(svg) {
     for (const node of [...svg.querySelectorAll("*")]) {
       if (node.namespaceURI !== SVG_NS || !SVG_OK.has(node.localName)) node.remove();
     }
     for (const node of [svg, ...svg.querySelectorAll("*")]) {
       for (const attr of [...node.attributes]) {
-        const name = attr.localName.toLowerCase();
-        if (name.startsWith("on") || name === "href" || name === "base") node.removeAttributeNode(attr);
+        const name = attr.name.toLowerCase();
+        const ok = (ATTR_OK.has(name) || name.startsWith("data-")) && !/url\s*\(|javascript:/i.test(attr.value);
+        if (!ok) node.removeAttributeNode(attr);
       }
     }
   }

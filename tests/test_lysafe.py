@@ -61,6 +61,8 @@ BLOCKED = {
     "carriage return ends a comment": '% hi\r#(system "x")',
     "alias of bookOutputName": 'foo = #bookOutputName\n\\foo "/tmp/x"',
     "with-url": '\\markup \\with-url "x) mark_URI (/tmp/x)(w) file closefile %" "k"',
+    "output-attributes": "\\override NoteHead.output-attributes = #'((onclick . \"x\"))",
+    "font-name": "\\markup \\override #'(font-name . \"x\") \"hi\"",
     "unknown bare name": "x = #system",
     "bookOutputName as a string": '\\header { title = "bookOutputName" }',
 }
@@ -194,8 +196,77 @@ def test_render_backend_ignores_postscript_injection(tmp_path: Path) -> None:
     song.write_text('\\version "2.24.0"\n'
                     f'\\markup \\with-url "x) mark_URI ({canary})(w) file dup (x) writestring closefile %" "k"\n'
                     "{ c'1 }\n", encoding="utf-8")
-    r = subprocess.run([lilypond_exe(), *LILYPOND_PDF, "--loglevel=ERROR", "-o", str(tmp_path / "song"), str(song)],
+    def run(*flags: str) -> None:
+        subprocess.run([lilypond_exe(), *flags, "--loglevel=ERROR", "-o", str(tmp_path / "song"), str(song)],
                        cwd=tmp_path, capture_output=True, timeout=60)
-    assert r.returncode == 0
+
+    run()  # positive control: the default PostScript route really runs the injection
+    assert canary.exists(), "Probe wirkt nicht mehr, der Test beweist so nichts"
+    canary.unlink()
+    run(*LILYPOND_PDF)
     assert (tmp_path / "song.pdf").exists()
     assert not canary.exists()
+
+
+# --- differential, SVG side: what the Studio preview would show --------------------------
+# The preview SVG goes into the Studio page. score.js keeps only an allowlist of elements
+# and attributes; anything LilyPond writes outside it comes from song text that reached the
+# SVG raw, and lysafe must refuse that song.
+
+def _js_set(name: str) -> set[str]:
+    import re
+    js = (Path(__file__).parents[1] / "src/filmmusik/studio/static/js/score.js").read_text(encoding="utf-8")
+    body = re.search(rf"const {name} = new Set\(\[(.*?)\]\)", js, re.S).group(1)
+    return set(re.findall(r'"([^"]+)"', body))
+
+
+SVG_OK, ATTR_OK = _js_set("SVG_OK"), _js_set("ATTR_OK")
+
+
+def _svg_outside_allowlist(svg_text: str) -> list[str]:
+    import xml.etree.ElementTree as ET
+    bad = []
+    for node in ET.fromstring(svg_text).iter():
+        tag = node.tag.split("}")[-1]
+        if tag == "style" and (node.text or "").strip() == "tspan { white-space: pre; }":
+            continue  # LilyPond's own <style>; score.js drops it, panels.css has the rule
+        if tag not in SVG_OK:
+            bad.append(f"<{tag}>")
+        for attr in node.attrib:
+            name = attr.split("}")[-1].lower()
+            if name not in ATTR_OK and name not in ("href", "style"):  # stripped from <a> anyway
+                bad.append(name)
+    return bad
+
+
+def _engrave(src: str, tmp_path: Path) -> str:
+    import subprocess
+
+    from filmmusik.tools import lilypond_exe
+
+    song = tmp_path / "song.ly"
+    song.write_text(src, encoding="utf-8")
+    subprocess.run([lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=ERROR",
+                    "-o", str(tmp_path / "song"), str(song)], cwd=tmp_path, capture_output=True, timeout=60)
+    return (tmp_path / "song.cropped.svg").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("song", SONG_FILES, ids=lambda p: p.stem)
+def test_real_songs_fit_the_svg_allowlist(song: Path, tmp_path: Path) -> None:
+    assert _svg_outside_allowlist(_engrave(song.read_text(encoding="utf-8"), tmp_path)) == []
+
+
+SVG_ATTACKS = {
+    "with-url": '\\markup \\with-url "x\\" onclick=\\"alert(1)" "k"',
+    "output-attributes": "{ \\override NoteHead.output-attributes = #'((onclick . \"alert(1)\")) d'1 }",
+    "font-name": "\\markup \\override #'(font-name . \"x\\\" onclick=\\\"alert(3)\\\" a=\\\"\") \"hi\"",
+}
+
+
+@pytest.mark.parametrize("attack", SVG_ATTACKS.values(), ids=SVG_ATTACKS.keys())
+def test_real_svg_agrees(attack: str, tmp_path: Path) -> None:
+    src = '\\version "2.24.0"\n' + attack + "\n{ c'1 }\n"
+    bad = _svg_outside_allowlist(_engrave(src, tmp_path))
+    if bad:
+        with pytest.raises(UnsafeLy):
+            check_source(src)
