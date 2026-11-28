@@ -91,7 +91,8 @@ export function initScore() {
     }
     sanitize(svg);
     paper.replaceChildren(document.importNode(svg, true));
-    fitViewBox(paper.querySelector("svg"));
+    const inserted = paper.querySelector("svg");
+    document.fonts.load('10px "LilyText"').finally(() => fitViewBox(inserted)); // measure with the real font
     attachPlayhead();
     if (changed) {
       // new version of the same song: line numbers may have moved, so the old pick is stale

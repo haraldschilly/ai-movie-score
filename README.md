@@ -37,8 +37,9 @@ schreiben. Starten per Doppelklick auf **`Studio starten`** (`.cmd` für Windows
 macOS, `studio-starten.sh` für Linux) oder mit `uv run studio`.
 
 - Klick auf eine Note in der Partitur zeigt die passende Zeile im Code (und umgekehrt).
-- LIVE spielt die Noten sofort ab, mit Mischpult (leiser, stumm, solo, links/rechts).
-  MP3 spielt die fertige Datei für den Film.
+- LIVE spielt die Noten sofort ab, ein Abspielkopf läuft durch die Partitur, mit Mischpult
+  (leiser, stumm, solo, links/rechts). MP3 spielt die fertige Datei für den Film.
+- „MP3 herunterladen“ holt die fertige Musik für das Videoprogramm.
 - Claude-Chat mit Kindersicherung: Claude darf dort nur Songs schreiben und rendern.
 
 Mehr dazu: [docs/studio.md](docs/studio.md).

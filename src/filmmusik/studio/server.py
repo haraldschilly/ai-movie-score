@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import re
@@ -33,7 +34,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from ..tools import OUT, ToolError, setup_console, soundfont
+from ..tools import OUT, ToolError, lilypond_exe, setup_console, soundfont
 from . import library
 from .engrave import STUDIO, read_json, song_dir
 from .hub import Hub
@@ -93,6 +94,22 @@ def download_disposition(title: str, name: str) -> str:
     ascii_name = unicodedata.normalize("NFKD", plain).encode("ascii", "ignore").decode().strip() or name
     return (f'attachment; filename="{ascii_name}.mp3"; '
             f"filename*=UTF-8''{urllib.parse.quote(clean + '.mp3', safe='')}")
+
+
+# LilyPond sets text in C059 ("serif" in its fontconfig) and measures with it; with the
+# browser's own serif, instrument names come out wider and run into the clef. The studio
+# hands the score the same font files from the LilyPond install (only these names).
+SCORE_FONTS = {"C059-Roman.otf", "C059-Bold.otf", "C059-Italic.otf", "C059-BdIta.otf"}
+
+
+@functools.lru_cache(maxsize=1)
+def score_font_dir() -> Path | None:
+    try:
+        root = Path(lilypond_exe()).resolve().parent.parent
+    except (ToolError, OSError):
+        return None
+    hit = next(root.glob("share/lilypond/*/fonts/otf/C059-Roman.otf"), None)
+    return hit.parent if hit else None
 
 
 def not_found(what: str = "Nicht gefunden") -> JSONResponse:
@@ -200,6 +217,13 @@ def make_app(studio: Studio) -> LocalOnly:
         started = studio.master.start(name)
         return JSONResponse({"started": started}, status_code=202 if started else 409)
 
+    async def score_font(request: Request) -> Response:
+        name = request.path_params["file"]
+        folder = score_font_dir()
+        if name not in SCORE_FONTS or not folder or not (folder / name).is_file():
+            return not_found()
+        return FileResponse(folder / name, media_type="font/otf", headers={"Cache-Control": "max-age=86400"})
+
     async def sf2(request: Request) -> Response:
         try:
             p = soundfont(auto=False)
@@ -256,6 +280,7 @@ def make_app(studio: Studio) -> LocalOnly:
         Route("/api/songs/{name}/master.mp3", master_mp3),
         Route("/api/songs/{name}/master", master_start, methods=["POST"]),
         Route("/soundfont.sf2", sf2),
+        Route("/score-fonts/{file}", score_font),
         WebSocketRoute("/ws", ws),
         Mount("/", StudioFiles(directory=STATIC, html=True, check_dir=False)),
     ]

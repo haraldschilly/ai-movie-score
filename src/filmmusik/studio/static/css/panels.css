@@ -29,6 +29,12 @@
 #wheel { width: min(100%, 176px); aspect-ratio: 1; }
 
 /* ---------- Partitur ------------------------------------------------ */
+/* the text font LilyPond measured with (served from its install, see server.py) */
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Roman.otf"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Bold.otf"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Italic.otf"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-BdIta.otf"); font-weight: 700; font-style: italic; }
+.score-paper text { font-family: "LilyText", serif; letter-spacing: normal; word-spacing: normal; }
 .view-score { gap: 8px; }
 .score-scroll {
   flex: 1; min-height: 0; overflow: auto;
