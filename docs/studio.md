@@ -169,7 +169,8 @@ Song, angeklickter Note und Mischpult).
 - Lesen und Suchen im Repo (Read, Glob, Grep; Pfade außerhalb werden abgelehnt),
 - Schreiben von `songs/<name>.ly` (Write, Edit; klein, ohne Umlaute und Leerzeichen),
 - die **Studio-Werkzeuge** aus `actions.py`, als Werkzeuge eines eigenen MCP-Servers im selben
-  Prozess (`create_sdk_mcp_server`, Name `studio`):
+  Prozess (`create_sdk_mcp_server`, Name `studio`). Claude ruft sie mit vollem Namen auf
+  (`mcp__studio__render_song` …); Studio-Hinweis und `AGENTS.md` nennen sie so, ein Test prüft das:
 
 | Werkzeug | macht | Parameter |
 |---|---|---|

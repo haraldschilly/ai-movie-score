@@ -57,8 +57,8 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
   `uv run studio` im Hintergrund (es öffnet den Browser selbst). Sonst wie gewohnt mit `--open`.
 - Beginnt eine Nachricht mit `[Studio: …]`, kommt sie aus dem Studio-Chat. Die Zeile sagt dir,
   welcher Song offen ist und worauf das Kind geklickt hat. Dort gibt es keine Shell: statt
-  `uv run render` und `git` nimmst du die Studio-Werkzeuge (`render_song`, `save_take`, `song_history` …,
-  siehe `docs/studio.md`). Wird etwas abgelehnt, versuch es nicht anders.
+  `uv run render` und `git` nimmst du die Studio-Werkzeuge `mcp__studio__render_song`,
+  `mcp__studio__save_take`, `mcp__studio__song_history` … (genau mit diesen Namen, siehe `docs/studio.md`). Wird etwas abgelehnt, versuch es nicht anders.
 
 ## Ablauf für ein Stück
 

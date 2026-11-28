@@ -8,6 +8,7 @@ When you add a studio tool, add its allowed call and the nearest dangerous varia
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -224,5 +225,8 @@ def test_hint_names_the_tools_as_claude_must_call_them() -> None:
     from filmmusik.studio import actions
     from filmmusik.studio.chat import STUDIO_HINWEIS
 
+    agents = (Path(__file__).parents[1] / "AGENTS.md").read_text(encoding="utf-8")
     for name in actions.ACTIONS:
         assert f"`{S}{name}`" in STUDIO_HINWEIS
+    for name in ("render_song", "save_take", "song_history"):  # the ones AGENTS.md mentions
+        assert f"`{S}{name}`" in agents and f"`{name}`" not in agents
