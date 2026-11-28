@@ -321,16 +321,14 @@ button.block:active, button.pill:active { filter: brightness(0.85); }
 /* Bühne: Titelzeile + Ansicht */
 .stage { display: flex; flex-direction: column; padding: calc(var(--r-inner) + 2px) 12px 8px; gap: 8px; container: stage / inline-size; }
 .stage-head { display: flex; align-items: flex-end; gap: 10px; min-height: 48px; }
-.stage-head h1 { margin: 0; min-width: 4ch; flex: 0 1 auto; font-size: clamp(28px, 3.2vw, 52px); font-weight: 500; line-height: 0.9; color: var(--c2); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stage-head .meta { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--c3); font-size: 17px; text-transform: uppercase; white-space: nowrap; padding-bottom: 2px; }
+.stage-head h1 { margin: 0; min-width: 4ch; flex: 0 1 auto; font-size: clamp(28px, 3.2vw, 52px); font-weight: 500; line-height: 1; color: var(--c2); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }  /* only cut sideways: the letters must not lose their feet */
+.stage-head .meta { flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--c3); font-size: 17px; text-transform: uppercase; white-space: nowrap; padding-bottom: 2px; }
 .stage-head .chip, .stage-head .pill { flex: 0 0 auto; }
-.stage-head h1 { flex-shrink: 0; }          /* the title goes last; first the extras below */
 @container stage (max-width: 1000px) {
   #engrave-chip.ok { display: none; }         /* "Vorschau aktuell" is the least important; errors still show */
 }
 @container stage (max-width: 860px) {
   .stage-head .meta { display: none; }
-  .stage-head h1 { flex-shrink: 1; }
   .stage-head .pill { min-height: 34px; padding: 3px 12px; font-size: 14px; }
 }
 .stage-head .spacer { flex: 1; }
