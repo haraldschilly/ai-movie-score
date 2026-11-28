@@ -3,11 +3,11 @@
 Claude arbeitet hier genauso wie in Claude Desktop (lädt CLAUDE.md → AGENTS.md),
 aber mit einer Kindersicherung:
 
-- Werkzeuge: nur Read, Glob, Grep, Write, Edit, Bash.
-- Lesen nur im Repo, Schreiben nur `songs/<name>.ly`.
-- Bash nur `uv run render …`, `uv run check …`, `git add songs/…`,
-  `git commit -m …`, `git log|status|diff|show …` (mit `&&` verkettbar, keine
-  Pipes, Umleitungen oder Ersetzungen).
+- Werkzeuge: Read, Glob, Grep, Write, Edit und die Studio-Werkzeuge aus `actions.py`
+  (render_song, save_take, song_history, song_diff, old_song_version, check_setup).
+- **Keine Shell.** Die Studio-Werkzeuge starten genau ein Programm mit einer Argumentliste,
+  die wir selbst bauen; es gibt keinen Befehlstext, den man prüfen müsste.
+- Lesen nur im Repo, Schreiben nur `songs/<name>.ly`, ohne Scheme-Code (`lysafe`).
 
 Die Prüfung läuft doppelt: ein PreToolUse-Hook lehnt alles andere ab (greift auch,
 wenn eine Einstellung ein Werkzeug automatisch erlauben würde), und `can_use_tool`
@@ -21,8 +21,8 @@ import contextlib
 import os
 import re
 import time
-from pathlib import Path
 from collections.abc import Container
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import (
@@ -40,16 +40,20 @@ from claude_agent_sdk import (
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
+    create_sdk_mcp_server,
+    tool,
 )
 
 from .. import lysafe
 from ..tools import ROOT, SONGS
-from . import library
+from . import actions, library
 from .engrave import STUDIO, read_json, write_json
 
 HISTORY = STUDIO / "chat.json"
 MAX_HISTORY = 200
-TOOLS = ["Read", "Glob", "Grep", "Write", "Edit", "Bash"]
+TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]  # built-in tools; no Bash: the studio tools below instead
+SERVER = "studio"
+STUDIO_PREFIX = f"mcp__{SERVER}__"
 
 STUDIO_HINWEIS = """
 # Du sprichst über das Klangbrücke-Studio
@@ -59,21 +63,21 @@ Das Studio zeigt alles live: Sobald du eine `songs/<name>.ly` speicherst, setzt 
 Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Deshalb:
 
 - **Jede Nachricht auf Deutsch**, auch kurze Zwischenbemerkungen („Ich ändere jetzt das Tempo.“).
-- `uv run check` hat das Studio schon erledigt (Systemstatus unten). Nur bei Problemen erneut.
-- Songs liest du mit Read und änderst sie mit Edit (oder Write für einen neuen Song). Kein
-  Python, sed, cat oder andere Programme.
-- Danach: `uv run render <name>` **ohne** `--open` und ohne Zusätze wie `2>&1` oder `| tail`,
-  dann committen. Beispiel für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann
-  `uv run render <name> && git add songs/<name>.ly && git commit -m "<name>: schneller"`.
+- **Hier gibt es keine Shell und keine Befehle.** Statt `uv run …` und `git …` nimmst du die
+  Studio-Werkzeuge:
+  - `render_song` (song): macht MP3 und Noten-PDF, wie `uv run render <name>` (ohne `--open`).
+  - `save_take` (song, message): sichert den Song im Verlauf, wie `git add` + `git commit`.
+  - `song_history` (song, count), `song_diff` (song, revision), `old_song_version` (song, revision):
+    frühere Versionen ansehen, z. B. für „die Version von gestern“.
+  - `check_setup`: wie `uv run check`. Das Studio hat das schon erledigt (Systemstatus unten).
+- Songs liest du mit Read und änderst sie mit Edit (neue mit Write), nur `songs/<name>.ly`.
+- Ablauf für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann `render_song`, dann `save_take`.
 - Die fertige MP3 holt sich das Kind im Studio mit dem Knopf „MP3 herunterladen“ oben bei der
   Partitur. Sag das statt eines Ordnerpfads (den nennst du nur, wenn das Kind danach fragt).
   Statt „öffne den Ordner“ sag z. B. „Schau ins Studio, da siehst und hörst du es schon.“
 - Jede Nachricht beginnt mit einer Zeile [Studio: …]. Sie sagt dir, welcher Song gerade offen
   ist und worauf das Kind geklickt hat (Takt, Instrument, Zeile). Nutze das.
-- Erlaubt sind nur: Dateien im Repo lesen, `songs/*.ly` schreiben, und diese Befehle:
-  `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m "…"`,
-  `git log|status|diff|show …` (mit `&&` verkettbar). Wird etwas abgelehnt, steht im Grund,
-  was stattdessen geht; probier es nicht auf anderem Weg.
+- Wird etwas abgelehnt, steht im Grund, was stattdessen geht; probier es nicht auf anderem Weg.
 - Antworte kurz (3–6 Sätze), ohne Überschriften, Tabellen oder Code-Blöcke. **Fett** ist ok.
 """.strip()
 
@@ -100,6 +104,11 @@ def _inside(path: str | None, base: Path) -> Path | None:
     return p
 
 
+def _private(p: Path) -> bool:
+    """Inside the repo, but not for the chat: git's own folder (config may hold a token)."""
+    return any(part.casefold() == ".git" for part in p.relative_to(ROOT.resolve()).parts)  # .GIT on macOS too
+
+
 def _song_file(path: str | None) -> Path | None:
     p = _inside(path, SONGS)
     if p and p.parent == SONGS.resolve() and p.suffix == ".ly" and library.NAME_RE.match(p.stem):
@@ -107,61 +116,17 @@ def _song_file(path: str | None) -> Path | None:
     return None
 
 
-_SAFE_ARG = re.compile(r"^[A-Za-z0-9_./*=:-]+$")
-# a song for `uv run render`: name, songs/<name>.ly, or a glob without directories (besides songs/)
-_SONG_GLOB = re.compile(r"^(songs/)?[A-Za-z0-9_*?-]*\*[A-Za-z0-9_*?-]*\.ly$")
-_NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
-# options for git log/status/diff/show: an allowlist (git accepts abbreviated long options,
-# and options like --no-index or --output reach outside the repo)
-_GIT_READ_FLAG = re.compile(
-    r"^(--|-p|-s|-b|--patch|--no-patch|--oneline|--stat|--shortstat|--name-only|--name-status|"
-    r"--short|--branch|--graph|--all|--decorate|--no-color|--cached|--staged|--word-diff|"
-    r"--reverse|--follow|-\d+|-n\d*|-U\d+|--max-count=\d+|"
-    r"--(?:since|until|after|before|author|grep|format|pretty)=[^\s]*)$"
-)
-
-
-def _git_arg_ok(a: str) -> bool:
-    """A revision (HEAD, main, abc123, HEAD:songs/x.ly) or a path inside the repo.
-
-    git diff switches to --no-index on its own when a path lies outside the work tree,
-    so `git diff /etc/hostname /dev/null` would print any file.
-    """
-    if not _SAFE_ARG.match(a):
-        return False
-    if ":" in a:  # <rev>:<path> reads from git's own objects
-        return not a.startswith(("/", ".")) and ".." not in a.split(":", 1)[1].split("/")
-    return _inside(a, ROOT) is not None
-
-
-def _render_args_ok(args: list[str]) -> bool:
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a == "--open":
-            pass
-        elif a == "--lufs" and i + 1 < len(args) and _NUMBER.match(args[i + 1]):
-            i += 1
-        elif a.startswith("--lufs=") and _NUMBER.match(a[7:]):
-            pass
-        elif a.startswith("-"):
-            return False  # also --soundfont and abbreviations like --so
-        elif not (library.NAME_RE.match(a) or _song_file(a) or _SONG_GLOB.match(a)):
-            return False
-        i += 1
-    return True
+# file patterns for Glob/Grep: an allowlist of plain forms (songs/*.ly, **/*.md, *.ly, AGENTS.md).
+# ripgrep lets a later positive glob override its own !.git, and `*`, `**` or {…} can match
+# dot folders; these forms cannot reach .git, leave the repo or name an absolute path.
+_SAFE_GLOB = re.compile(r"(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*(?:\*\*/)?[A-Za-z0-9_-]*\*?[A-Za-z0-9_-]*\.[A-Za-z0-9]+")
 
 
 def _pattern_ok(pattern: Any) -> bool:
-    """Glob patterns must stay relative and inside the search folder."""
     if pattern is None:
         return True
-    s = str(pattern).replace("\\", "/")
-    for part in re.split(r"[{},]", s):  # braces: {/etc/*,x} must not sneak an absolute path in
-        part = part.strip()
-        if part.startswith(("/", "~")) or re.match(r"^[A-Za-z]:", part) or ".." in part.split("/"):
-            return False
-    return True
+    s = str(pattern)
+    return bool(_SAFE_GLOB.fullmatch(s)) and ".." not in s.split("/")
 
 
 def _edited_text(name: str, data: dict[str, Any], path: Path) -> str | None:
@@ -208,159 +173,6 @@ def _ly_content_problem(name: str, data: dict[str, Any]) -> str | None:
     return None
 
 
-def _shell_safe(cmd: str) -> bool:
-    """No pipes, redirects, substitutions or extra commands; `&&` is fine.
-
-    Quote-aware: inside '…' everything is literal, inside "…" only $ ` \\ are
-    dangerous, so a commit message like "Tempo 96 -> 120" stays allowed.
-    """
-    quote = None
-    i = 0
-    while i < len(cmd):
-        c = cmd[i]
-        if c in "\n\r" and quote is None:  # inside quotes a newline is just text
-            return False
-        if quote == "'":
-            if c == "'":
-                quote = None
-        elif quote == '"':
-            if c == '"':
-                quote = None
-            elif c in "$`\\":
-                return False
-        elif c in "'\"":
-            quote = c
-        elif c == "&":
-            if cmd[i : i + 2] != "&&":
-                return False
-            i += 1
-        elif c in ";|<>`$\\(){}~#":  # # starts a bash comment: what follows would go unchecked
-            return False
-        i += 1
-    return quote is None
-
-
-_GLOB = set("*?[")
-
-
-def _words(cmd: str) -> list[list[tuple[str, bool]]]:
-    """Split a command that passed _shell_safe into commands (at &&) of (word, unquoted glob?).
-
-    Our own splitter instead of shlex: shlex has other ideas about comments and quotes than
-    bash, and every difference is a way around the check. After _shell_safe only plain words,
-    '…', "…" (without $ ` \\), whitespace and && are left, which this reads exactly like bash."""
-    parts: list[list[tuple[str, bool]]] = [[]]
-    word: str | None = None
-    glob = False
-    quote = None
-
-    def end() -> None:
-        nonlocal word, glob
-        if word is not None:
-            parts[-1].append((word, glob))
-        word, glob = None, False
-
-    i = 0
-    while i < len(cmd):
-        c = cmd[i]
-        if quote:
-            if c == quote:
-                quote = None
-            else:
-                word += c
-        elif c in "'\"":
-            quote = c
-            word = word or ""
-        elif c in " \t":
-            end()
-        elif c == "&":  # _shell_safe let only && through
-            end()
-            parts.append([])
-            i += 1
-        else:
-            word = (word or "") + c
-            glob = glob or c in _GLOB
-        i += 1
-    end()
-    return parts
-
-
-ALLOWED_COMMANDS = ("uv run render …, uv run check, git add songs/<name>.ly, git commit -m \"…\", "
-                    "git log/status/diff/show (mit && verkettbar)")
-# programs Claude tends to reach for; the reason then says what to use instead
-_FILE_TOOLS = {"python", "python3", "sed", "awk", "cat", "head", "tail", "echo", "printf", "ls", "find",
-               "grep", "rg", "perl", "tee", "cp", "mv", "rm", "touch", "mkdir"}
-
-
-def _part_problem(argv: list[str]) -> str | None:
-    """None if this one command (between &&) is allowed, else why not, for Claude."""
-    if argv[:1] == ["cd"]:
-        return None if len(argv) == 2 and _inside(argv[1], ROOT) else "cd nur in einen Ordner im Repo."
-    if argv[:3] == ["uv", "run", "render"]:
-        return None if _render_args_ok(argv[3:]) else (
-            "uv run render nimmt hier nur Songs (band, songs/band.ly, songs/*.ly), --open und --lufs ZAHL.")
-    if argv[:3] == ["uv", "run", "check"]:
-        return None if all(a == "--no-download" for a in argv[3:]) else "uv run check nur ohne Optionen."
-    if argv[:2] == ["git", "add"]:
-        files = [a for a in argv[2:] if a != "--"]
-        ok = bool(files) and all(
-            _song_file(a) or (a.endswith(".ly") and "*" in a and _inside(a.replace("*", "x"), SONGS)) for a in files
-        )
-        return None if ok else "git add nur für Songs: git add songs/<name>.ly"
-    if argv[:2] == ["git", "commit"]:
-        rest = argv[2:]
-        ok_flags = {"-m", "-q", "--quiet"}
-        i = 0
-        has_msg = False
-        while i < len(rest):
-            if rest[i] == "-m" and i + 1 < len(rest):
-                has_msg = True
-                i += 2
-                continue
-            if rest[i] not in ok_flags:
-                return f"git commit nur mit -m \"Nachricht\" (nicht {rest[i][:20]})."
-            i += 1
-        return None if has_msg else "git commit braucht -m \"Nachricht\"."
-    if argv[:2] in (["git", "log"], ["git", "status"], ["git", "diff"], ["git", "show"]):
-        ok = all(_GIT_READ_FLAG.match(a) if a.startswith("-") else _git_arg_ok(a) for a in argv[2:])
-        return None if ok else (f"git {argv[1]} nur mit Dateien und Versionen im Repo und einfachen Optionen "
-                                "(--oneline, --stat, -n 5 …).")
-    prog = Path(argv[0]).name
-    if prog in _FILE_TOOLS or (argv[:2] == ["uv", "run"] and len(argv) > 2 and argv[2] in _FILE_TOOLS):
-        return (f"„{prog}“ geht im Studio nicht. Songs liest du mit Read und änderst sie mit Edit "
-                f"(neue mit Write). Erlaubte Befehle: {ALLOWED_COMMANDS}.")
-    return f"„{' '.join(argv[:3])[:40]}“ ist im Studio nicht erlaubt. Erlaubt: {ALLOWED_COMMANDS}."
-
-
-def bash_problem(command: str) -> str | None:
-    """None if the command may run, else the reason (specific, so Claude knows the allowed way)."""
-    command = command.strip()
-    if not command:
-        return "Leerer Befehl."
-    for seg in re.split(r"&&|;|\n", command):  # python3 - <<EOF …: say what to use instead
-        words = seg.split()
-        if words and Path(words[0]).name in _FILE_TOOLS:
-            return _part_problem(words)
-    if not _shell_safe(command):
-        return ("Im Studio gehen keine Pipes (|), Umleitungen (>, 2>&1), ;, # oder $(…). Befehle nur mit && "
-                f"verketten. Erlaubt: {ALLOWED_COMMANDS}.")
-    for words in _words(command):
-        if not words:
-            return "Zwischen && fehlt ein Befehl."
-        argv = [w for w, _ in words]
-        problem = _part_problem(argv)
-        if problem:
-            return problem
-        # bash would expand * ? [ to file names; only song patterns may do that
-        if any(g for _, g in words) and argv[:3] != ["uv", "run", "render"] and argv[:2] != ["git", "add"]:
-            return "Platzhalter wie * gehen nur bei uv run render und git add (in Texten: in Anführungszeichen)."
-    return None
-
-
-def bash_allowed(command: str) -> bool:
-    return bash_problem(command) is None
-
-
 DENY_MARK = "[Studio-Sperre]"
 
 
@@ -380,19 +192,31 @@ def chip_status(tool_use_id: str, is_error: bool | None, text: str, blocked: Con
 
 def _check_tool(name: str, data: dict[str, Any]) -> str | None:
     if name in ("Read",):
-        return None if _inside(data.get("file_path"), ROOT) else "Im Studio darfst du nur Dateien im Repo lesen."
+        p = _inside(data.get("file_path"), ROOT)
+        if p and _private(p):
+            return "Den Git-Ordner liest du im Studio nicht; für den Verlauf gibt es song_history."
+        return None if p else "Im Studio darfst du nur Dateien im Repo lesen."
     if name in ("Glob", "Grep"):
         path = data.get("path")
         globs = [data.get("pattern")] if name == "Glob" else [data.get("glob")]
-        ok = (path is None or _inside(path, ROOT)) and all(_pattern_ok(g) for g in globs)
-        return None if ok else "Im Studio darfst du nur im Repo suchen."
+        inside = None if path is None else _inside(path, ROOT)
+        if not all(_pattern_ok(g) for g in globs):
+            return "Suchmuster im Studio nur in einfacher Form: *.ly, songs/*.ly, **/*.md oder ein Dateiname."
+        ok = path is None or (inside and not _private(inside))
+        return None if ok else "Im Studio darfst du nur im Repo suchen (nicht im Git-Ordner)."
     if name in ("Write", "Edit", "MultiEdit"):
         if not _song_file(data.get("file_path")):
             return "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
         return _ly_content_problem(name, data)
+    if name.startswith(STUDIO_PREFIX):
+        action = name[len(STUDIO_PREFIX):]
+        if action not in actions.ACTIONS:
+            return f"Das Studio-Werkzeug {action} gibt es nicht."
+        return actions.problem(action, data)
     if name == "Bash":
-        problem = bash_problem(str(data.get("command", "")))
-        return None if problem is None else f"Dieser Befehl ist im Studio nicht erlaubt. {problem}"
+        return ("Im Studio gibt es keine Befehle. Nimm die Studio-Werkzeuge: render_song, save_take, "
+                "song_history, song_diff, old_song_version, check_setup. Songs liest du mit Read und "
+                "änderst sie mit Edit.")
     return f"Das Werkzeug {name} ist im Studio nicht verfügbar."
 
 
@@ -411,31 +235,15 @@ def tool_chip(name: str, data: dict[str, Any]) -> dict[str, str]:
         return {"label": "Liest Anleitung" if p.endswith(".md") else "Liest Datei", "detail": Path(p).name, "kind": "read"}
     if name in ("Glob", "Grep"):
         return {"label": "Sucht", "detail": str(data.get("pattern", ""))[:40], "kind": "read"}
-    if name == "Bash":
-        cmd = str(data.get("command", ""))
-        labels, kind, detail = [], "read", ""
-        for part in re.split(r"&&", cmd):
-            part = part.strip()
-            if part.startswith("uv run render"):
-                m = re.search(r"uv run render\s+(?:songs/)?([A-Za-z0-9_-]+)", part)
-                detail = detail or (m.group(1).upper() if m else "")
-                labels.append("Master erstellen")
-                kind = "render"
-            elif part.startswith("git commit"):
-                labels.append("Take sichern")
-                kind = "render" if kind == "render" else "save"
-            elif part.startswith("uv run check"):
-                labels.append("Systemcheck")
-            elif part.startswith("git add") or part.startswith("cd "):
-                continue
-            elif part.startswith("git"):
-                labels.append("Logbuch lesen")
-            else:
-                labels.append("Befehl")
-                detail = detail or part[:40]
-                kind = "run"
-        labels = list(dict.fromkeys(labels)) or ["Befehl"]
-        return {"label": " + ".join(labels), "detail": detail, "kind": kind}
+    if name.startswith(STUDIO_PREFIX):
+        action = name[len(STUDIO_PREFIX):]
+        song = str(data.get("song") or "").upper()
+        label, kind = {
+            "render_song": ("Master erstellen", "render"),
+            "save_take": ("Take sichern", "save"),
+            "check_setup": ("Systemcheck", "read"),
+        }.get(action, ("Logbuch lesen", "read"))
+        return {"label": label, "detail": song, "kind": kind}
     return {"label": name, "detail": "", "kind": "run"}
 
 
@@ -447,8 +255,9 @@ def tool_input(name: str, data: dict[str, Any]) -> str:
         except (ValueError, OSError):
             return str(p)
 
-    if name == "Bash":
-        text = str(data.get("command", ""))
+    if name.startswith(STUDIO_PREFIX):
+        args = ", ".join(f"{k}={v}" for k, v in data.items() if v not in (None, ""))
+        text = f"{name[len(STUDIO_PREFIX):]}({args})"
     elif name == "Edit":
         text = f"{rel_path(data.get('file_path'))}: {data.get('old_string', '')!s} → {data.get('new_string', '')!s}"
     elif name == "MultiEdit":
@@ -460,6 +269,47 @@ def tool_input(name: str, data: dict[str, Any]) -> str:
     else:
         text = " ".join(f"{k}={v}" for k, v in data.items() if isinstance(v, (str, int)))
     return " ".join(text.split())[:300]
+
+
+# --- Studio-Werkzeuge (statt Shell) ---------------------------------------------------
+
+def _schema(props: dict[str, dict[str, Any]], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+SONG = {"type": "string", "description": "Songname ohne Endung, z. B. band (Datei songs/band.ly)"}
+REVISION = {"type": "string", "description": "HEAD, HEAD~2 oder eine Commit-Nummer aus song_history"}
+TOOL_SPECS = {
+    "render_song": ("Macht aus songs/<song>.ly die fertige MP3 und das Noten-PDF (wie uv run render).",
+                    _schema({"song": SONG, "lufs": {"type": "number", "description": "Lautheit, Standard -16"}},
+                            ["song"])),
+    "save_take": ("Sichert songs/<song>.ly im Verlauf (git add + git commit, nur diese Datei).",
+                  _schema({"song": SONG, "message": {"type": "string", "description": "<song>: was sich geändert hat"}},
+                          ["song", "message"])),
+    "song_history": ("Zeigt die gesicherten Versionen eines Songs (oder aller Songs ohne song).",
+                     _schema({"song": SONG, "count": {"type": "integer", "description": "wie viele, 1–50"}}, [])),
+    "song_diff": (("Zeigt, was sich an einem Song geändert hat: ohne revision die ungesicherten Änderungen, "
+                   "mit revision den Unterschied zu dieser Version."),
+                  _schema({"song": SONG, "revision": REVISION}, ["song"])),
+    "old_song_version": ("Zeigt den Song, wie er in einer früheren Version war.",
+                         _schema({"song": SONG, "revision": REVISION}, ["song", "revision"])),
+    "check_setup": ("Prüft die Einrichtung (wie uv run check --no-download).", _schema({}, [])),
+}
+
+
+def studio_server() -> Any:
+    """The studio tools as an in-process MCP server for the Agent SDK."""
+    def make(action: str, description: str, schema: dict[str, Any]) -> Any:
+        @tool(action, description, schema)
+        async def run(args: dict[str, Any]) -> dict[str, Any]:
+            ok, text = await asyncio.to_thread(actions.run, action, args or {})
+            result: dict[str, Any] = {"content": [{"type": "text", "text": text or ("fertig" if ok else "Fehler")}]}
+            if not ok:
+                result["is_error"] = True
+            return result
+        return run
+
+    return create_sdk_mcp_server(SERVER, tools=[make(a, d, sch) for a, (d, sch) in TOOL_SPECS.items()])
 
 
 # --- Gespräch ------------------------------------------------------------------------
@@ -539,7 +389,9 @@ class Chat:
         return ClaudeAgentOptions(
             cwd=str(ROOT),
             tools=TOOLS,
-            disallowed_tools=["WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"],
+            mcp_servers={SERVER: studio_server()},
+            strict_mcp_config=True,  # only our tools, no MCP servers from settings files
+            disallowed_tools=["Bash", "WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"],
             permission_mode="default",
             setting_sources=["project"],
             system_prompt={"type": "preset", "preset": "claude_code", "append": append},
