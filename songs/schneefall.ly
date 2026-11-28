@@ -4,7 +4,7 @@
 %  SCHNEEFALL – leiser Schnee in einer Winterlandschaft
 %  Stimmung: still, glitzernd, ein bisschen verträumt
 %  Tonart: D-Dur, Tempo: 88 Schläge pro Minute, 4/4-Takt
-%  Länge: 8 Takte × 4 Schläge × 60 / 88 = ca. 22 Sekunden
+%  Länge: 9 Takte × 4 Schläge × 60 / 88 = ca. 25 Sekunden
 % =====================================================================
 
 \header {
@@ -22,7 +22,7 @@ global = {
 % --- Akkorde (nur zum Lesen über den Noten, klingen nicht)
 akkorde = \chordmode {
   d1:maj7 b:m7 g:maj7 a:sus4
-  d1:maj7 b:m7 g:maj7 d
+  d1:maj7 b:m7 g:maj7 a:7 d
 }
 
 % --- Glockenspiel: einzelne Töne wie Schneeflocken, die hier und da glitzern
@@ -35,7 +35,8 @@ glocke = \fixed c'' {
   fis4 r r8 a r4 |
   r4 d'8 r r2 |
   b4 r8 a r2 |
-  r4 fis2.\pp |                      % letzte Flocke: ein langer Ton zum Ausklingen
+  r4 e8\< fis g4 a |                 % die Glocke steigt hoch ...
+  d'1\mp |                           % ... und landet auf dem Heimat-Ton d
 }
 
 % --- Elektro-Tupfer: dünne, kurze Töne (Punkt = staccato = ganz kurz)
@@ -48,7 +49,8 @@ tupfer = \fixed c' {
   d8-. a-. cis'-. a-. e'-. a-. cis'-. a-. |
   b,8-. fis-. a-. fis-. d'-. fis-. a-. fis-. |
   g,8-.\pp d-. fis-. d-. b-. d-. fis-. d-. |
-  d8-. a-. cis'-. e'-. fis'2 |
+  a,8-.\< e-. g-. e-. cis'-. e-. g-. e-. |   % A7: will unbedingt zurück nach D
+  d8-.\mp a-. d'-. fis'-. a'2 |              % Schluss: hinauf wie ein Glitzern
 }
 
 % --- Fläche: ganz leiser, warmer Klangteppich wie eine Schneedecke
@@ -62,19 +64,21 @@ flaeche = \fixed c {
   <d fis a cis'>1 |
   <b, d fis a>1 |
   <g, b, d fis>1 |
-  <d fis a e'>1 |                    % das e oben macht den Schluss ein bisschen glitzernd
+  <a, cis e g>1\< |
+  <d fis a d'>1\mp |                 % Schluss-Akkord D-Dur: angekommen
 }
 
 % --- Schlagzeug: ganz leise Hi-Hat (hh), Sidestick (ss) und Triangel (tri)
-% Swing: "\tuplet 3/2 { hh4 hh8 }" = langer Ton, kurzer Ton – das wiegt hin und her
+% Das Wiegen kommt von der Bassdrum: "bd4. bd8" = die zweite kommt etwas zu früh
 schlagzeug = \drummode {
-  hh4\pp \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { hh4 hh8 } |   % zwei Takte nur Hi-Hat
-  hh4 \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { r4 tri8 } |
-  << { hh4\p \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { hh4 hh8 } } \\ { bd2 ss2 } >> |
+  hh4\pp hh hh hh8 hh |                         % zwei Takte nur Hi-Hat, wie Flocken
+  hh4 hh hh tri |
+  << { hh4\p hh hh hh8 hh } \\ { bd4. bd8 ss2 } >> |
   \repeat unfold 4 {
-    << { hh4 \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { hh4 hh8 } } \\ { bd2 ss2 } >> |
+    << { hh4 hh hh hh8 hh } \\ { bd4. bd8 ss2 } >> |
   }
-  << { tri2\pp r2 } \\ { bd2 r2 } >> |          % Schluss: nur noch die Triangel
+  << { hh4\< hh hh8 hh hh16 hh hh hh } \\ { bd4. bd8 ss4 ss } >> |   % kleiner Anlauf
+  << { cymc2\mp tri2 } \\ { bd2 r2 } >> |      % Schluss: Becken und Triangel
 }
 
 musik = <<
