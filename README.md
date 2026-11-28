@@ -4,6 +4,12 @@ Kurze Filmmusik (ca. 10–60 Sekunden) für eigene Filme: Du beschreibst Claude 
 Szene, Claude schreibt die Noten, und daraus entstehen **Notenblatt (PDF)** und
 **fertige MP3** für den Video-Editor. Läuft auf **Windows, macOS und Linux**.
 
+[![Das Studio „Klangbrücke“: links die Songliste, in der Mitte Partitur mit Abspielkopf und der passende Code, rechts der Chat mit Claude, unten Transport und Mischpult](docs/studio.jpg)](docs/studio.jpg)
+
+*Das Studio „Klangbrücke“ im Browser: Ein Klick auf eine Note im Fagott zeigt die Codezeile,
+Claude erklärt im Chat, warum die Stelle so frech klingt, und der Abspielkopf läuft beim
+Anhören durch die Noten.*
+
 ```
 songs/abenteuer.ly  ──LilyPond──▶  output/abenteuer.pdf   (Noten zum Anschauen)
                     └────────────▶  MIDI ──FluidSynth + SoundFont──▶ WAV
@@ -28,8 +34,6 @@ jeweils mit dem Prompt, aus dem sie entstanden sind (`.txt`).
    (Zeilen mit `%`) erklären, was wo ist.
 
 ## Das Studio „Klangbrücke“
-
-![Klangbrücke](docs/studio.jpg)
 
 Eine Studio-Oberfläche im Browser, im Look eines Raumschiff-Computers: Partitur, Code, Spuren,
 Mischpult und Player zeigen live, was gerade entsteht, und rechts kann man direkt mit Claude
