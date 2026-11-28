@@ -64,14 +64,16 @@ Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Desh
 
 - **Jede Nachricht auf Deutsch**, auch kurze Zwischenbemerkungen („Ich ändere jetzt das Tempo.“).
 - **Hier gibt es keine Shell und keine Befehle.** Statt `uv run …` und `git …` nimmst du die
-  Studio-Werkzeuge:
-  - `render_song` (song): macht MP3 und Noten-PDF, wie `uv run render <name>` (ohne `--open`).
-  - `save_take` (song, message): sichert den Song im Verlauf, wie `git add` + `git commit`.
-  - `song_history` (song, count), `song_diff` (song, revision), `old_song_version` (song, revision):
-    frühere Versionen ansehen, z. B. für „die Version von gestern“.
-  - `check_setup`: wie `uv run check`. Das Studio hat das schon erledigt (Systemstatus unten).
+  Studio-Werkzeuge (genau mit diesen Namen):
+  - `mcp__studio__render_song` (song): macht MP3 und Noten-PDF, wie `uv run render <name>`.
+  - `mcp__studio__save_take` (song, message): sichert den Song im Verlauf (git add + commit).
+  - `mcp__studio__song_history` (song, count), `mcp__studio__song_diff` (song, revision),
+    `mcp__studio__old_song_version` (song, revision): frühere Versionen ansehen, z. B. für
+    „die Version von gestern“.
+  - `mcp__studio__check_setup`: wie `uv run check`. Das Studio hat das schon erledigt (Systemstatus unten).
 - Songs liest du mit Read und änderst sie mit Edit (neue mit Write), nur `songs/<name>.ly`.
-- Ablauf für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann `render_song`, dann `save_take`.
+- Ablauf für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann `mcp__studio__render_song`, dann
+  `mcp__studio__save_take`.
 - Die fertige MP3 holt sich das Kind im Studio mit dem Knopf „MP3 herunterladen“ oben bei der
   Partitur. Sag das statt eines Ordnerpfads (den nennst du nur, wenn das Kind danach fragt).
   Statt „öffne den Ordner“ sag z. B. „Schau ins Studio, da siehst und hörst du es schon.“
@@ -214,9 +216,9 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
             return f"Das Studio-Werkzeug {action} gibt es nicht."
         return actions.problem(action, data)
     if name == "Bash":
-        return ("Im Studio gibt es keine Befehle. Nimm die Studio-Werkzeuge: render_song, save_take, "
-                "song_history, song_diff, old_song_version, check_setup. Songs liest du mit Read und "
-                "änderst sie mit Edit.")
+        return ("Im Studio gibt es keine Befehle. Nimm die Studio-Werkzeuge: "
+                + ", ".join(STUDIO_PREFIX + n for n in actions.ACTIONS)
+                + ". Songs liest du mit Read und änderst sie mit Edit.")
     return f"Das Werkzeug {name} ist im Studio nicht verfügbar."
 
 
