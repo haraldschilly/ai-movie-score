@@ -79,12 +79,14 @@ schlagzeug = \drummode {
   << { cymc1 } \\ { bd1 } >> |                                  % Schluss: Becken!
 }
 
+% Mischung aus dem Studio: midiMaximumVolume ist der Lautstärke-Regler jeder Spur
+% (1 = ganz offen). Gitarre deutlich leiser, alles andere fast gleich laut.
 musik = <<
-  \new ChordNames \akkorde
-  \new Staff \with { instrumentName = "Klavier" midiInstrument = "acoustic grand" } \melodie
-  \new Staff \with { instrumentName = "Gitarre" midiInstrument = "electric guitar (clean)" } \gitarre
-  \new Staff \with { instrumentName = "Bass" midiInstrument = "electric bass (finger)" } \bass
-  \new DrumStaff \with { instrumentName = "Schlagzeug" } \schlagzeug
+  \new ChordNames \with { midiMaximumVolume = #1.0 } \akkorde
+  \new Staff \with { instrumentName = "Klavier" midiInstrument = "acoustic grand" midiMaximumVolume = #0.96 } \melodie
+  \new Staff \with { instrumentName = "Gitarre" midiInstrument = "electric guitar (clean)" midiMaximumVolume = #0.65 } \gitarre
+  \new Staff \with { instrumentName = "Bass" midiInstrument = "electric bass (finger)" midiMaximumVolume = #0.99 } \bass
+  \new DrumStaff \with { instrumentName = "Schlagzeug" midiMaximumVolume = #0.95 } \schlagzeug
 >>
 
 \score { \musik \layout { } }
