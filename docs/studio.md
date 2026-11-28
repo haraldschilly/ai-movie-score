@@ -187,8 +187,10 @@ Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`), `lysafe.py` und `
 `tests/test_server_local_only.py`; `uv run pytest` lässt alles laufen. Wer eine Regel lockert,
 ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Variante.
 
-Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neu“ beginnt ein frisches Gespräch,
-„Stopp“ unterbricht Claude. Modell wählbar über die Umgebungsvariable `STUDIO_MODEL`.
+Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neues Gespräch“ (rechter Arm) beginnt
+ein frisches Gespräch, „Stopp“ unterbricht Claude. Die blaue Pill „+ Neuer Song“ über der Songliste
+beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld; Nachrichten, die mit
+„Neuer Song“ anfangen, schicken den offenen Song nicht als Bezug mit. Modell wählbar über die Umgebungsvariable `STUDIO_MODEL`.
 
 **Anmeldung:** Das SDK nutzt den vorhandenen Claude-Code-Login dieses Computers oder
 `ANTHROPIC_API_KEY`. Für den privaten Gebrauch reicht der Login. Wer das Studio an Schulen oder

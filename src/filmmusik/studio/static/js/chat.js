@@ -13,8 +13,8 @@ const QUICK = [
   { label: "Gruseliger", text: "Mach den Song gruseliger." },
   { label: "Fröhlicher", text: "Mach den Song fröhlicher." },
   { label: "Lauter Schluss", text: "Lass den Song am Ende lauter und größer werden." },
-  { label: "Neuer Song", text: "Neuer Song: ", draft: true },
 ];
+const NEW_SONG = "Neuer Song: ";
 
 let log;
 let live = null;        // the bubble that is filling right now
@@ -147,6 +147,7 @@ function renderControls() {
   $("#chat-send").setAttribute("aria-disabled", String(!online || c.busy));
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
+  $("#btn-newsong").setAttribute("aria-disabled", String(!online || c.busy));
   for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(!online || c.busy));
   const st = $("#chat-state");
   st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : "BEREIT";
@@ -159,7 +160,9 @@ function submit(text) {
   const c = state.chat || {};
   text = (text ?? $("#chat-text").value).trim();
   if (!text || c.busy || !c.available) return;
-  const ctx = { song: state.current, label: context?.label, mix: mixContext };
+  // a new song must not be mistaken for a change to the song that happens to be open
+  const fresh = /^neuer song\b/i.test(text);
+  const ctx = fresh ? {} : { song: state.current, label: context?.label, mix: mixContext };
   if (!send({ type: "chat.send", text, context: ctx })) return;
   blip("send");
   $("#chat-text").value = "";
@@ -175,6 +178,18 @@ function draft(text, focusEnd = true) {
   if (focusEnd) t.setSelectionRange(text.length, text.length);
 }
 
+// "Neuer Song": fresh conversation (Claude forgets the old song), then a prefilled prompt
+function newSong() {
+  const c = state.chat || {};
+  if (!state.connected || !c.available || c.busy) return;
+  blip("select");
+  if (c.history?.length) send({ type: "chat.reset" });
+  context = null;
+  mixContext = null;
+  renderContext();
+  draft(NEW_SONG);
+}
+
 export function initChat() {
   log = $("#chat-log");
 
@@ -184,11 +199,8 @@ export function initChat() {
         "button.pill",
         {
           type: "button",
-          "data-tip": q.draft ? "Beschreib Claude deine neue Szene." : `Schickt an Claude: „${q.text}“`,
-          onclick: () => {
-            if (q.draft) return draft(q.text);
-            submit(q.text);
-          },
+          "data-tip": `Schickt an Claude: „${q.text}“`,
+          onclick: () => submit(q.text),
         },
         q.label,
       ),
@@ -210,6 +222,7 @@ export function initChat() {
     blip("alert");
     send({ type: "chat.stop" });
   });
+  $("#btn-newsong").addEventListener("click", newSong);
   $("#btn-newchat").addEventListener("click", () => {
     if (state.chat?.busy) return;
     blip("toggle");

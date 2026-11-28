@@ -75,6 +75,9 @@
 
   <section class="songlist" aria-label="Songs">
     <div class="panel-head" style="--ph: var(--c3)">Songs</div>
+    <button class="newsong" id="btn-newsong" type="button" aria-disabled="true"
+            data-tip="Neuer Song: Claude fängt ein neues Gespräch an. Erzähl, was in deiner Szene passiert.">
+      <span class="plus">+</span><span class="label">Neuer Song</span></button>
     <div class="rows" id="songrows"></div>
   </section>
 
@@ -114,8 +117,8 @@
 
   <nav class="arm right" aria-label="Kommunikation">
     <button class="block" id="btn-newchat" aria-disabled="true"
-            data-tip="Neu: ein neues Gespräch mit Claude beginnen.">
-      <span class="label">Neu</span></button>
+            data-tip="Neues Gespräch: Claude vergisst das bisherige Gespräch und fängt frisch an.">
+      <span class="label">Neues<br>Gespräch</span></button>
     <button class="block" id="btn-stop" aria-disabled="true"
             data-tip="Stopp: Claude mitten in der Arbeit anhalten.">
       <span class="label">Stopp</span></button>
