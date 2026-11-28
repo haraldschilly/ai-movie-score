@@ -2,6 +2,7 @@
 // the studio did: LilyPond's log for the preview, the master log, the system check and
 // Claude's last turn (with every refused or failed tool call and the reason).
 
+import { modelLabel, pausedNow } from "./chat.js";
 import { api, currentSong, on, songUrl, state } from "./core.js";
 import { blip } from "./sfx.js";
 import { $, el, upper } from "./ui.js";
@@ -70,7 +71,17 @@ function claudeTab() {
   const odd = tools.filter((e) => e.status === "blocked" || e.status === "error").slice(-12).reverse();
   const out = [
     row("Verfügbar", c.available ? (c.offline ? `nein · ${c.offline}` : "ja") : "nein", c.available ? "" : "bad"),
-    row("Modell", c.model || "--"),
+    row("Modell", c.model_name ? `${modelLabel(c)} (${c.model_name})` : c.model || "--"),
+    row("Anmeldung", !c.key_source ? "--" : c.key_source === "none" ? "Claude-Abo" : `API-Key (${c.key_source})`),
+    ...Object.entries(c.limits?.windows || {}).map(([name, w]) => {
+      const pct = Math.round(w.used * 100);
+      const over = c.reserve && pct >= 100 - c.reserve;
+      const reset = w.resets_at ? ` · neu ab ${new Date(w.resets_at * 1000).toLocaleString("de-DE")}` : "";
+      return row(`Kontingent ${{ five_hour: "5 Std", seven_day: "Woche" }[name] || name}`, `${pct} % verbraucht${reset}`, over ? "bad" : "");
+    }),
+    row("Reserve", c.reserve ? `${c.reserve} % · Pause ab ${100 - c.reserve} % (STUDIO_RESERVE)` : "aus (STUDIO_RESERVE=0)"),
+    row("Stand", c.limits?.at ? new Date(c.limits.at * 1000).toLocaleString("de-DE") : "noch keine Meldung"),
+    ...(pausedNow(c) ? [row("Pause", "ja, bis das Fenster neu beginnt", "bad")] : []),
     row("Letzte Runde", lastTurn
       ? `${lastTurn.seconds ?? "--"} s · ${lastTurn.turns ?? "--"} Schritte · ${lastTurn.cost != null ? lastTurn.cost.toFixed(3) + " $ (API-Preis)" : "--"}`
       : "--"),

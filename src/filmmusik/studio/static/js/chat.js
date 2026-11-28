@@ -153,19 +153,67 @@ function renderContext() {
   box.replaceChildren(...chips);
 }
 
+// --- model and Claude quota (limits.py) ------------------------------------------------
+const WINDOWS = { five_hour: "5 Std", seven_day: "Woche", seven_day_opus: "Woche Opus", seven_day_sonnet: "Woche Sonnet" };
+const clock = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+/** "claude-opus-5-5" -> "Opus 5.5"; before the first answer the alias from STUDIO_MODEL ("opus"). */
+export function modelLabel(c) {
+  const m = /claude-([a-z]+)-(\d+)-(\d+)/.exec(c.model_name || "");
+  const name = m ? `${m[1]} ${m[2]}.${m[3]}` : c.model || "--";
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** The pause the server reported (reserve reached), unless its window has started over by now. */
+export function pausedNow(c) {
+  const p = c.paused;
+  return p && !(p.until && p.until * 1000 <= Date.now()) ? p : null;
+}
+
+function renderMeter(c) {
+  const now = Date.now() / 1000;
+  const reserve = c.reserve ?? 0;
+  const limit = 100 - reserve;
+  const parts = [el("span.model", {}, modelLabel(c))];
+  const tips = [`Modell: ${c.model_name || c.model || "unbekannt"}.`];
+  if (c.key_source && c.key_source !== "none") {
+    parts.push(el("span", {}, "API-Key"));
+    tips.push("Mit API-Key kostet jede Anfrage Guthaben; ein Abo-Kontingent gibt es dann nicht.");
+  }
+  for (const [name, w] of Object.entries(c.limits?.windows || {})) {
+    if (w.resets_at && w.resets_at <= now) continue; // that window has started over
+    const pct = Math.round(w.used * 100);
+    const cls = reserve && pct >= limit ? ".bad" : reserve && pct >= limit - 15 ? ".warn" : "";
+    const label = WINDOWS[name] || name;
+    parts.push(el(`span.win${cls}`, {}, `${label} `, el("b", {}, `${pct} %`)));
+    tips.push(`${label}: ${pct} % verbraucht${w.resets_at ? `, neu ab ${clock(w.resets_at)}` : ""}.`);
+  }
+  tips.push(reserve
+    ? `Ab ${limit} % macht der Chat Pause, damit für die Erwachsenen etwas übrig bleibt (STUDIO_RESERVE=${reserve}).`
+    : "Keine Reserve eingestellt (STUDIO_RESERVE=0).");
+  if (c.limits?.at) tips.push(`Stand: ${clock(c.limits.at)}.`);
+  const box = $("#chat-meter");
+  box.replaceChildren(...parts);
+  box.dataset.tip = tips.join(" ");
+}
+
 function renderControls() {
   const c = state.chat || {};
   const online = state.connected && c.available;
+  const paused = pausedNow(c);
+  const blocked = !online || c.busy || Boolean(paused);
   const text = $("#chat-text");
   text.disabled = !online;
-  text.placeholder = !online ? "Kommunikation nicht verbunden" : c.busy ? "Claude arbeitet …" : "Nachricht an Claude";
-  $("#chat-send").setAttribute("aria-disabled", String(!online || c.busy));
+  text.placeholder = !online ? "Kommunikation nicht verbunden" : c.busy ? "Claude arbeitet …"
+    : paused ? `Claude macht Pause${paused.until ? ` bis ${clock(paused.until)}` : ""}` : "Nachricht an Claude";
+  $("#chat-send").setAttribute("aria-disabled", String(blocked));
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
-  $("#btn-newsong").setAttribute("aria-disabled", String(!online || c.busy));
-  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(!online || c.busy));
+  $("#btn-newsong").setAttribute("aria-disabled", String(blocked));
+  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked));
+  renderMeter(c);
   const st = $("#chat-state");
-  st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : "BEREIT";
+  st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : paused ? "PAUSE" : "BEREIT";
   st.classList.toggle("blink", Boolean(c.busy));
   $("#arm-link").textContent = state.connected ? (c.busy ? "Sende" : "Link 1") : "Link 0";
   document.body.classList.toggle("chat-busy", Boolean(c.busy));
@@ -198,7 +246,7 @@ function draft(text, focusEnd = true) {
 // "Neuer Song": fresh conversation (Claude forgets the old song), then a prefilled prompt
 function newSong() {
   const c = state.chat || {};
-  if (!state.connected || !c.available || c.busy) return;
+  if (!state.connected || !c.available || c.busy || pausedNow(c)) return;
   blip("select");
   if (c.history?.length) send({ type: "chat.reset" });
   context = null;
@@ -209,6 +257,8 @@ function newSong() {
 
 export function initChat() {
   log = $("#chat-log");
+  // percentages and a pause run out by themselves: look again now and then
+  setInterval(renderControls, 30_000);
 
   $("#chat-quick").replaceChildren(
     ...QUICK.map((q) =>

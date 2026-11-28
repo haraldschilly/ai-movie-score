@@ -33,6 +33,7 @@ from claude_agent_sdk import (
     HookMatcher,
     PermissionResultAllow,
     PermissionResultDeny,
+    RateLimitEvent,
     ResultMessage,
     StreamEvent,
     SystemMessage,
@@ -46,7 +47,7 @@ from claude_agent_sdk import (
 
 from .. import lysafe
 from ..tools import ROOT, SONGS
-from . import actions, library
+from . import actions, library, limits
 from .engrave import STUDIO, read_json, write_json
 
 HISTORY = STUDIO / "chat.json"
@@ -338,6 +339,9 @@ class Chat:
         self.busy = False
         self.offline_reason: str | None = None
         self.last_cost: float | None = None
+        self.limits: dict[str, Any] = saved.get("limits") or {}  # Claude-Abo: 5 h / week used (limits.py)
+        self.model_name: str | None = saved.get("model_name")    # what the CLI really uses, e.g. claude-opus-5-5
+        self.key_source: str | None = saved.get("key_source")    # "none" = Abo login, else an API key
         self.blocked_ids: dict[str, str] = {}  # tool_use_id -> reason, for calls our check refused
 
     # -- state ------------------------------------------------------------------------
@@ -348,13 +352,19 @@ class Chat:
             "offline": self.offline_reason,
             "history": self.history[-80:],
             "model": model(),
+            "model_name": self.model_name,
+            "key_source": self.key_source,
+            "limits": self.limits,
+            "reserve": limits.reserve(),
+            "paused": limits.pause(self.limits, limits.reserve(), time.time()),
         }
 
     def _publish_state(self) -> None:
         self.hub.publish({"type": "chat_state", "chat": self.state()})
 
     def _save(self) -> None:
-        write_json(HISTORY, {"session_id": self.session_id, "history": self.history[-MAX_HISTORY:]})
+        write_json(HISTORY, {"session_id": self.session_id, "history": self.history[-MAX_HISTORY:],
+                             "limits": self.limits, "model_name": self.model_name, "key_source": self.key_source})
 
     def _add(self, entry: dict[str, Any]) -> dict[str, Any]:
         entry.setdefault("id", f"m{time.time_ns()}")
@@ -440,6 +450,10 @@ class Chat:
         streaming = False
         ok = True
         try:
+            # the CLI reports the Abo usage only after a session's first request (and on changes):
+            # a fresh connection (same session) brings a fresh number
+            if self.client and self.limits.get("windows") and time.time() - (self.limits.get("at") or 0) > limits.STALE:
+                await self._drop_client()
             client = await self._connect()
             await client.query(prompt)
             async for msg in client.receive_response():
@@ -483,10 +497,17 @@ class Chat:
                                 chip["reason"] = text.strip()[-400:]
                             self._save()
                             self.hub.publish({"type": "chat_tool", "entry": chip})
+                elif isinstance(msg, RateLimitEvent):
+                    self.limits = limits.merge(self.limits, limits.from_event(msg.rate_limit_info.raw, time.time()))
+                    self._save()
+                    self._publish_state()
                 elif isinstance(msg, SystemMessage):
-                    sid = (msg.data or {}).get("session_id")
-                    if sid:
-                        self.session_id = sid
+                    data = msg.data or {}
+                    if data.get("session_id"):
+                        self.session_id = data["session_id"]
+                    if msg.subtype == "init":
+                        self.model_name = data.get("model") or self.model_name
+                        self.key_source = data.get("apiKeySource") or self.key_source
                 elif isinstance(msg, ResultMessage):
                     self.session_id = msg.session_id or self.session_id
                     self.last_cost = msg.total_cost_usd
@@ -530,6 +551,12 @@ class Chat:
             context = msg.get("context") or {}
             entry = self._add({"role": "user", "text": text, "context": context.get("label")})
             self.hub.publish({"type": "chat_message", "entry": entry})
+            now = time.time()
+            if p := limits.pause(self.limits, limits.reserve(), now):
+                entry = self._add({"role": "error", "text": limits.pause_text(p, now)})
+                self.hub.publish({"type": "chat_message", "entry": entry})
+                self._publish_state()
+                return
             self.offline_reason = None  # try again; set again if it fails
             self.task = asyncio.create_task(self._turn(self._prompt(text, context)))
         elif kind == "chat.stop":
