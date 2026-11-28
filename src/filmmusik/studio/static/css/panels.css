@@ -294,3 +294,34 @@ body.engineer .mixer .framebox.technik { display: flex; flex-direction: column; 
 .tk-call-head { color: var(--c2); text-transform: uppercase; }
 .tk-call code { display: block; font: 12px/1.35 var(--code-font); color: var(--c6); overflow-wrap: anywhere; }
 .tk-call .reason { color: var(--c5); }
+
+/* ---------- große Vollbilder (z. B. 2560 × 1440): Spalten und Schrift wachsen mit ---------- */
+@media (min-width: 2200px) {
+  :root { --list: clamp(272px, 14vw, 380px); --chat: clamp(450px, 24vw, 680px); --arm-l: 170px; --arm-r: 120px; --top: 84px; }
+  body { font-size: 18px; }
+  .song-row { height: 54px; grid-template-columns: 54px 1fr 60px; }
+  .song-row .name, .song-row .nr { font-size: 18px; }
+  .song-row .sec { font-size: 36px; }
+  .block .label { font-size: 16px; }
+  .arm .block { min-height: 52px; }
+  .chat-entry .body { font-size: 20px; }
+  .chat-entry { grid-template-columns: 70px 1fr; }
+  .chat-tool-box { margin-left: 78px; }
+  .chat-tool { height: 30px; font-size: 15px; }
+  .chat-form textarea { font-size: 20px; }
+  .chat-quick .pill { min-height: 40px; font-size: 15px; }
+  .stage-head .meta { font-size: 20px; }
+  .pill { min-height: 46px; font-size: 17px; }
+  .pill.small { min-height: 34px; font-size: 15px; }
+  .score-readout .value { font-size: 20px; }
+  .tk-body { font-size: 17px; }
+  .stage-body:not(.split) { --code-size: 19px; }
+  .stage-body.split { --code-size: 17px; }
+}
+@media (min-width: 2200px) and (min-height: 1300px) {
+  :root { --low: clamp(260px, 25vh, 380px); }
+  #wheel svg { max-height: 230px; }
+  .strip { max-width: 130px; }
+  .fader-value { font-size: 18px; }
+  .strip-name, .strip-nr { font-size: 14px; }
+}

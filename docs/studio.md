@@ -42,7 +42,8 @@ Rechter Arm: **Chat** klappt das Gespräch ein und aus (unter 1200 px Breite bei
 eingeklappt; neue Antworten lassen den Knopf blinken, „Claude fragen“ und „An Claude“ klappen es auf),
 **Neu**, **Stopp**.
 
-Fenstergröße: gebaut für 1280 × 720 bis 1920 × 1080. Unter ca. 1500 px werden Spalten schmaler,
+Fenstergröße: gedacht für Vollbild ab 1366 × 768, auch große Bildschirme (ab 2200 px Breite wachsen
+Songliste, Chat und Schrift mit). Unter ca. 1500 px werden Spalten schmaler,
 „Code daneben“ gibt es nur, wenn die Bühne breit genug ist (sonst Code über den Knopf oben),
 unter 900 × 560 px bittet das Studio um ein größeres Fenster.
 
@@ -301,7 +302,7 @@ Getestet unter **Linux in Chrome**, Fenster ca. 1570 × 780 Pixel:
 - `uv run check` (Zeile „Studio“ läuft/aus), sauberes Beenden mit Strg+C und SIGTERM
 - `uv run render` unverändert (keine Änderung an `render.py`/`tools.py`)
 
-Nachgetestet (28. November 2026, Linux, Chrome): 1920 × 1080, 1366 × 768, 1280 × 800, 1024 × 700
+Nachgetestet (28. November 2026, Linux, Chrome): 2560 × 1440, 1920 × 1080, 1366 × 768, 1280 × 800, 1024 × 700
 (Chat ein- und ausgeklappt), Hinweis unter 900 px; Abspielkopf in `schelm` und `romantik` (Tempo-
 und Tonartwechsel); Code-Ansicht springt beim Umschalten zur Auswahl und bleibt nach einer
 Änderung von außen stehen; MP3-Download (`Band.mp3`); Rückfrage beim Master mit verstelltem
