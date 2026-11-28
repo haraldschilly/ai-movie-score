@@ -20,7 +20,6 @@ import asyncio
 import contextlib
 import os
 import re
-import shlex
 import time
 from pathlib import Path
 from collections.abc import Container
@@ -189,6 +188,10 @@ def _ly_content_problem(name: str, data: dict[str, Any]) -> str | None:
     """Early feedback for Claude; render/engrave check the whole file again anyway."""
     path = _song_file(data.get("file_path"))
     whole = _edited_text(name, data, path) if path else None
+    if whole is None and name != "Write" and path and path.exists():
+        # the fragment alone proves nothing (it may close a string the file opened)
+        return ("Der zu ersetzende Text steht so nicht in der Datei. Lies die Datei neu (Read) und "
+                "nimm den Text genau so, wie er dort steht.")
     if whole is not None:
         texts = [whole]
     elif name == "Edit":
@@ -231,10 +234,55 @@ def _shell_safe(cmd: str) -> bool:
             if cmd[i : i + 2] != "&&":
                 return False
             i += 1
-        elif c in ";|<>`$\\(){}~":
+        elif c in ";|<>`$\\(){}~#":  # # starts a bash comment: what follows would go unchecked
             return False
         i += 1
     return quote is None
+
+
+_GLOB = set("*?[")
+
+
+def _words(cmd: str) -> list[list[tuple[str, bool]]]:
+    """Split a command that passed _shell_safe into commands (at &&) of (word, unquoted glob?).
+
+    Our own splitter instead of shlex: shlex has other ideas about comments and quotes than
+    bash, and every difference is a way around the check. After _shell_safe only plain words,
+    '…', "…" (without $ ` \\), whitespace and && are left, which this reads exactly like bash."""
+    parts: list[list[tuple[str, bool]]] = [[]]
+    word: str | None = None
+    glob = False
+    quote = None
+
+    def end() -> None:
+        nonlocal word, glob
+        if word is not None:
+            parts[-1].append((word, glob))
+        word, glob = None, False
+
+    i = 0
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            if c == quote:
+                quote = None
+            else:
+                word += c
+        elif c in "'\"":
+            quote = c
+            word = word or ""
+        elif c in " \t":
+            end()
+        elif c == "&":  # _shell_safe let only && through
+            end()
+            parts.append([])
+            i += 1
+        else:
+            word = (word or "") + c
+            glob = glob or c in _GLOB
+        i += 1
+    end()
+    return parts
 
 
 ALLOWED_COMMANDS = ("uv run render …, uv run check, git add songs/<name>.ly, git commit -m \"…\", "
@@ -294,26 +342,18 @@ def bash_problem(command: str) -> str | None:
         if words and Path(words[0]).name in _FILE_TOOLS:
             return _part_problem(words)
     if not _shell_safe(command):
-        return ("Im Studio gehen keine Pipes (|), Umleitungen (>, 2>&1), ; oder $(…). Befehle nur mit && "
+        return ("Im Studio gehen keine Pipes (|), Umleitungen (>, 2>&1), ;, # oder $(…). Befehle nur mit && "
                 f"verketten. Erlaubt: {ALLOWED_COMMANDS}.")
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars="&")
-        lex.whitespace_split = True
-        tokens = list(lex)
-    except ValueError:
-        return "Der Befehl ist nicht vollständig (Anführungszeichen?)."
-    parts: list[list[str]] = [[]]
-    for tok in tokens:
-        if tok == "&&":
-            parts.append([])
-        else:
-            parts[-1].append(tok)
-    for argv in parts:
-        if not argv:
+    for words in _words(command):
+        if not words:
             return "Zwischen && fehlt ein Befehl."
+        argv = [w for w, _ in words]
         problem = _part_problem(argv)
         if problem:
             return problem
+        # bash would expand * ? [ to file names; only song patterns may do that
+        if any(g for _, g in words) and argv[:3] != ["uv", "run", "render"] and argv[:2] != ["git", "add"]:
+            return "Platzhalter wie * gehen nur bei uv run render und git add (in Texten: in Anführungszeichen)."
     return None
 
 

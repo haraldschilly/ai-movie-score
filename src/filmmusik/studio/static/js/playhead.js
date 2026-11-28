@@ -117,7 +117,7 @@ function follow(sys) {
 
 function update(t) {
   if (!paper || !line) return;
-  const visible = heads.length > 0 && (player.playing || t > 0.01);
+  const visible = enabled && heads.length > 0 && (player.playing || t > 0.01);
   line.hidden = !visible;
   if (!visible) {
     for (const g of lit) g.classList.remove("now");
@@ -154,8 +154,11 @@ export function initPlayhead(paperEl, scrollEl) {
   on("notes", () => heads.length && collect());
 }
 
+let enabled = true;
+
 /** The score was replaced: keep the line element inside the paper. */
-export function attach() {
+export function attach(on = true) {
+  enabled = on;
   if (line && !line.isConnected) paper.append(line);
   collect();
 }

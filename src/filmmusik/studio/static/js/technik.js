@@ -98,12 +98,16 @@ function render() {
   body.replaceChildren(...view());
 }
 
+let loadSeq = 0;
+
 async function loadEngrave() {
+  if (!state.prefs.engineer) return; // only while the view is visible
   const s = currentSong();
+  const seq = ++loadSeq;
   engrave = null;
   if (!s) return render();
   const r = await api(songUrl(s.name, "engrave"));
-  if (s.name !== state.current) return;
+  if (seq !== loadSeq) return; // a newer load won
   engrave = r.ok ? r.data : null;
   render();
 }

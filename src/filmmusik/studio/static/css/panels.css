@@ -34,7 +34,8 @@
 @font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Bold.otf"); font-weight: 700; font-style: normal; }
 @font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Italic.otf"); font-weight: 400; font-style: italic; }
 @font-face { font-family: "LilyText"; src: url("/score-fonts/C059-BdIta.otf"); font-weight: 700; font-style: italic; }
-.score-paper text { font-family: "LilyText", serif; letter-spacing: normal; word-spacing: normal; }
+.score-paper text { letter-spacing: normal; word-spacing: normal; }
+.score-paper text[font-family="serif"] { font-family: "LilyText", serif; }  /* chord names (sans) keep theirs */
 .view-score { gap: 8px; }
 .score-scroll {
   flex: 1; min-height: 0; overflow: auto;

@@ -64,7 +64,7 @@ export function initScore() {
       fetch(`${songUrl(song.name, "score.svg")}?v=${song.engrave.score_version}`).then((r) => r.text()),
       fetch(songUrl(song.name)).then((r) => r.json()),
     ]);
-    if (state.current !== song.name) return;
+    if (state.current !== song.name || loadedVersion !== version) return; // a newer load is under way
     source = info.source || "";
     const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
     const svg = doc.documentElement;
@@ -93,7 +93,8 @@ export function initScore() {
     paper.replaceChildren(document.importNode(svg, true));
     const inserted = paper.querySelector("svg");
     document.fonts.load('10px "LilyText"').finally(() => fitViewBox(inserted)); // measure with the real font
-    attachPlayhead();
+    // repeats that the score shows once but the sound plays twice: note times would not match
+    attachPlayhead(!/\\repeat\s+(volta|segno|percent)\b/.test(source));
     if (changed) {
       // new version of the same song: line numbers may have moved, so the old pick is stale
       $("#score-sel").textContent = "Klick auf eine Note";
@@ -168,7 +169,7 @@ export function initScore() {
 
   paper.addEventListener("dblclick", (e) => {
     // with the code beside the score there is nothing to switch; it may be hidden on narrow screens
-    if (noteAt(e) && !$("#view-code").checkVisibility()) showView("code");
+    if (noteAt(e) && $("#view-code").offsetParent === null) showView("code");
   });
 
   on("code:cursor", ({ line, col }) => {

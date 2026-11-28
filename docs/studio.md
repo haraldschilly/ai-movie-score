@@ -62,8 +62,8 @@ Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Ent
 - **Abspielkopf:** Beim Abspielen läuft eine Linie durch die Partitur, klingende Noten leuchten, die
   Ansicht scrollt mit. Dafür schreibt die Vorschau zu jedem Notenkopf seine Zeit ins SVG
   (`lilypond/studio-settings.ly`, nur für die Vorschau, `-dinclude-settings`); `notes.json` liefert
-  die Tempokarte, um daraus Sekunden zu machen. Bei `\repeat volta` (in der Partitur einmal, im Klang
-  zweimal) stimmt er nach der Wiederholung nicht mehr.
+  die Tempokarte, um daraus Sekunden zu machen. Songs mit `\repeat volta`, `segno` oder `percent`
+  (in der Partitur einmal, im Klang zweimal) zeigen keinen Abspielkopf, weil die Zeiten dort nicht passen.
 - Tempo ± ändert nur das Anhören. Für die Noten: Chat („Mach es schneller“) oder `\tempo` im Code.
 
 ## Architektur
@@ -171,8 +171,9 @@ Erlaubt ist nur:
 - `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m …`,
   `git log|status|diff|show …`, auch mit `&&` verkettet und mit `cd` in den Repo-Ordner.
 
-Pipes, Umleitungen, `;`, `$(…)`, Backticks und Hintergrund-`&` werden außerhalb von
-Anführungszeichen abgelehnt. Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch,
+Pipes, Umleitungen, `;`, `#`, `$(…)`, Backticks und Hintergrund-`&` werden außerhalb von
+Anführungszeichen abgelehnt, ebenso `*`, `?`, `[` außer bei `uv run render` und `git add`. Den Befehl
+zerlegt das Studio selbst genau wie bash (nicht mit `shlex`, das `#` anders liest als bash). Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch,
 wenn eine Einstellung etwas automatisch erlauben würde), `can_use_tool` erlaubt nur Geprüftes.
 Rückfragen an das Kind gibt es nicht. Abgelehntes erscheint als gedämpfter Chip „gesperrt“ (für das
 Kind kein Fehler: Claude nimmt dann den erlaubten Weg). Der Grund nennt Claude genau diesen Weg

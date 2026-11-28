@@ -46,6 +46,8 @@ ALLOWED: list[tuple[str, dict[str, Any]]] = [
         {"old_string": "Filmmusik, ca", "new_string": "Musik, ca"}, {"old_string": '20 Sekunden"', "new_string": '25 Sekunden"'}]}),
     # #7: commit messages may have more lines (Co-Authored-By)
     ("Bash", {"command": 'git add songs/band.ly && git commit -m "band: schneller\n\nCo-Authored-By: C <c@x.org>"'}),
+    ("Bash", {"command": 'git commit -m "Tempo * 2, #1 und [neu]?"'}),  # quoted: just text
+    ("Bash", {"command": "git commit -m 'it''s'"}),
 ]
 
 DENIED: list[tuple[str, dict[str, Any]]] = [
@@ -102,6 +104,13 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     ("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120", "new_string": '4 = 120 #(system "x")'}),
     ("Edit", {"file_path": "songs/band.ly", "old_string": "nicht da", "new_string": "$x"}),  # unknown spot
     ("Bash", {"command": 'git commit -m "x"\nrm -rf songs'}),  # newline outside quotes
+    # review of #11: shlex read # as a comment where bash does not (or the other way round)
+    ("Bash", {"command": 'git log -n1 --grep=zz#&& uv run python -c "import os; print(1)"'}),
+    ("Bash", {"command": 'uv run render band #"\nuv run python songs/x.ly #"'}),
+    ("Bash", {"command": "uv run render band # harmless?"}),
+    ("Bash", {"command": "git commit -m *"}),  # bash expands * to file names
+    ("Bash", {"command": "git log -- song?.ly"}),
+    ("Edit", {"file_path": "songs/band.ly", "old_string": "nicht da", "new_string": 'x" #(system "id") "y'}),
     ("MultiEdit", {"file_path": "songs/neu.ly", "edits": [{"old_string": "c", "new_string": "$x"}]}),
     # tools that are off in the studio
     ("WebFetch", {"url": "https://example.com"}),
