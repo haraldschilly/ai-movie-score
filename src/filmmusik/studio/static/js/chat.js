@@ -155,10 +155,7 @@ function renderContext() {
 }
 
 // --- model and Claude quota (limits.py) ------------------------------------------------
-export const WINDOWS = {
-  five_hour: "5 Std", seven_day: "Woche", seven_day_opus: "Woche Opus", seven_day_sonnet: "Woche Sonnet",
-  seven_day_overage_included: "Woche Modell",
-};
+export const WINDOWS = { five_hour: "5 Std", seven_day: "Woche" }; // the same two as limits.py
 export const clock = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 /** "claude-opus-5-5" -> "Opus 5.5" (a date suffix is dropped); before the first answer the
@@ -173,7 +170,7 @@ export function modelLabel(c) {
 export function liveWindows(c) {
   const now = Date.now() / 1000;
   return Object.entries(c.limits?.windows || {})
-    .filter(([, w]) => typeof w?.used === "number" && !(w.resets_at && w.resets_at <= now))
+    .filter(([name, w]) => name in WINDOWS && typeof w?.used === "number" && !(w.resets_at && w.resets_at <= now))
     .map(([name, w]) => [name, w, Math.round(w.used * 100)]); // same rounding as limits.percent()
 }
 

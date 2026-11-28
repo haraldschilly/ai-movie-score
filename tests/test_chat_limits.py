@@ -276,11 +276,14 @@ def test_failed_refresh_keeps_the_conversation(studio_chat: chat.Chat, fake_sdk:
 # --- second review of #17 ---------------------------------------------------------------------
 
 
-def test_the_per_model_week_counts() -> None:
+def test_only_five_hours_and_week_count() -> None:
+    """Per-model weekly buckets (e.g. seven_day_overage_included) are ignored on purpose."""
     lim = limits.from_event({"unifiedWindows": {
         "five_hour": {"utilization": 0.1, "resetsAt": NOW + 60},
-        "seven_day_overage_included": {"utilization": 0.8, "resetsAt": NOW + 86400}}}, NOW)
-    assert limits.pause(lim, 25, NOW)["window"] == "seven_day_overage_included"
+        "seven_day_overage_included": {"utilization": 0.99, "resetsAt": NOW + 86400},
+        "seven_day_opus": {"utilization": 0.99, "resetsAt": NOW + 86400}}}, NOW)
+    assert set(lim["windows"]) == {"five_hour"}
+    assert limits.pause(lim, 25, NOW) is None
 
 
 def test_top_level_rejected_counts_with_unified_windows() -> None:

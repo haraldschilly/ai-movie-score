@@ -29,10 +29,7 @@ STALE = 10 * 60  # seconds
 LABELS = {
     "five_hour": "5 Std",
     "seven_day": "Woche",
-    "seven_day_opus": "Woche Opus",
-    "seven_day_sonnet": "Woche Sonnet",
-    "seven_day_overage_included": "Woche Modell",  # weekly bucket of one model (newer CLIs)
-}
+}  # only these two count; per-model buckets the CLI may also report are ignored
 # how long a window lasts at most: a window reported without a reset time ends after that
 LENGTH = {"five_hour": 5 * 3600}
 WEEK = 7 * 86400
