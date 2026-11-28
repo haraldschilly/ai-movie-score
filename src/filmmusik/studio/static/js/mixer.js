@@ -106,7 +106,9 @@ function ring() {
     const y0 = 20 + 15 * Math.sin(a0);
     const x1 = 20 + 15 * Math.cos(a);
     const y1 = 20 + 15 * Math.sin(a);
-    arc.setAttribute("d", Math.abs(pan) < 0.01 ? "" : `M${x0} ${y0}A15 15 0 ${Math.abs(pan) > 0.667 ? 1 : 0} ${sweep} ${x1} ${y1}`);
+    // the arc spans at most 135°, so always the small one: with large-arc = 1 SVG would draw
+    // the same end points on a circle with a different centre (the shifted arc at full left/right)
+    arc.setAttribute("d", Math.abs(pan) < 0.01 ? "" : `M${x0} ${y0}A15 15 0 0 ${sweep} ${x1} ${y1}`);
   };
   return svg;
 }
