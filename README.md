@@ -53,8 +53,9 @@ startet). Partitur, Code, Mischpult und Player funktionieren auch ohne.
 - **Mit API-Key:** Ist die Umgebungsvariable `ANTHROPIC_API_KEY` gesetzt, hat sie **Vorrang vor
   dem Abo**, und jede Nachricht kostet API-Guthaben. Wer das nicht will, startet das Studio ohne
   diese Variable.
-- **Modell:** Standard ist **Sonnet**, das reicht zum Schreiben und Ändern von Songs und braucht
-  deutlich weniger als Opus. Ein anderes Modell: `STUDIO_MODEL=opus uv run studio`.
+- **Modell:** Standard ist **Opus**. Sonnet braucht deutlich weniger und reicht für Änderungen
+  sicher; ob es neue Songs genauso gut schreibt, ist noch nicht getestet. Ausprobieren mit
+  `STUDIO_MODEL=sonnet uv run studio`.
 - **Was eine Nachricht kostet:** Mit dem Schalter „Technik“ zeigt der Chat nach jeder Antwort
   den Betrag, den das SDK meldet. Das ist der API-Preis derselben Anfrage, beim Abo nur ein
   Richtwert. Eine kleine Änderung (z. B. „schneller“) braucht mehrere Schritte und lag im Test

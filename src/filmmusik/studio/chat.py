@@ -327,9 +327,9 @@ def tool_chip(name: str, data: dict[str, Any]) -> dict[str, str]:
 # --- Gespräch ------------------------------------------------------------------------
 
 
-# Sonnet is plenty for writing and fixing songs, and uses far less of the plan's limits
-# (or of the API budget) than the CLI's default model. STUDIO_MODEL=opus etc. overrides it.
-DEFAULT_MODEL = "sonnet"
+# Opus until a blind test shows whether Sonnet composes as well (Sonnet uses far less of the
+# plan's limits or the API budget). STUDIO_MODEL=sonnet etc. overrides it.
+DEFAULT_MODEL = "opus"
 
 
 def model() -> str:

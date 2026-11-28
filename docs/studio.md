@@ -188,8 +188,8 @@ Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`), `lysafe.py` und `
 ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Variante.
 
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neu“ beginnt ein frisches Gespräch,
-„Stopp“ unterbricht Claude. Modell: standardmäßig Sonnet (`DEFAULT_MODEL` in `chat.py`), ein
-anderes über die Umgebungsvariable `STUDIO_MODEL` (z. B. `STUDIO_MODEL=opus uv run studio`).
+„Stopp“ unterbricht Claude. Modell: standardmäßig Opus (`DEFAULT_MODEL` in `chat.py`), ein
+anderes über die Umgebungsvariable `STUDIO_MODEL` (z. B. `STUDIO_MODEL=sonnet uv run studio`).
 
 **Anmeldung:** Das SDK nutzt den vorhandenen Claude-Code-Login dieses Computers oder
 `ANTHROPIC_API_KEY`; ist der Key gesetzt, hat er Vorrang und jede Anfrage kostet API-Guthaben
