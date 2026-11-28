@@ -87,8 +87,10 @@ def test_only_the_work_folder_is_writable(work: Path) -> None:
 @needs_sandbox
 def test_no_network_and_no_environment(work: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-secret")
-    r = _in_sandbox("ls /sys/class/net; env", work)
-    assert r.stdout.split()[0] == "lo" and "eth0" not in r.stdout
+    # /proc/net/dev lists the interfaces of this network namespace (/sys would show the host's)
+    r = _in_sandbox("tail -n +3 /proc/net/dev | cut -d: -f1; echo ---; env", work)
+    interfaces = r.stdout.split("---")[0].split()
+    assert interfaces == ["lo"], r.stdout
     assert "sk-test-secret" not in r.stdout
 
 
