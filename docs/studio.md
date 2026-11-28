@@ -13,7 +13,8 @@ angelehnt, aber nur im Stil: keine Logos, Namen oder Original-Sounds der Serie.
   **`studio-starten.sh`** (Linux). Der Browser öffnet sich von selbst.
 - Oder im Terminal: `uv run studio` (Optionen: `--port 8765`, `--no-browser`).
 - Das Studio läuft nur lokal auf `127.0.0.1`. Beenden: Fenster schließen bzw. Strg+C.
-- `uv run check` zeigt in der Zeile `Studio:`, ob es läuft.
+- `uv run check` zeigt in der Zeile `Studio:`, ob es läuft. Läuft es schon, öffnet ein zweiter
+  Start nur den Browser.
 
 macOS: Kommt die `.command`-Datei aus einem ZIP-Download, fehlt manchmal das Ausführrecht.
 Dann einmal im Terminal `chmod +x "Studio starten.command"` oder per Rechtsklick → Öffnen.
@@ -285,8 +286,10 @@ andere Bildschirmgrößen (gebaut für 1366 × 768 bis 1920 × 1080), Touch-Bedi
   Takt (nach einer Tempoänderung kann das ein paar Schläge daneben sein).
 - Instrumentnamen kommen aus `instrumentName`; fehlt er, heißt die Spur „Stimme N“
   (bei `PianoStaff` „Klavier rechts/links“).
-- Pro Repo ein Studio starten. Ein zweites nimmt den nächsten freien Port, `check` kennt dann nur
-  das zuletzt gestartete.
+- Pro Repo läuft ein Studio. Ein zweiter Start (`uv run studio`, Doppelklick) findet das laufende
+  über `output/.studio/server.json`, öffnet nur den Browser dazu und beendet sich. Den nächsten
+  freien Port nimmt es nur, wenn 8765 von etwas anderem belegt ist. Starten zwei fast gleichzeitig,
+  stören sich die Vorschauen trotzdem nicht: Jeder Lauf setzt in einem eigenen Zwischenordner.
 - Es läuft immer nur ein Chat-Gespräch; zwei Browser-Tabs sehen dasselbe Gespräch.
 - Die Kindersicherung ist eine Positivliste für Werkzeuge. Inhaltlich prüft sie nur, dass ein Song
   keinen Code ausführt (`lysafe.py`); was musikalisch drinsteht, regeln AGENTS.md und Claude selbst.

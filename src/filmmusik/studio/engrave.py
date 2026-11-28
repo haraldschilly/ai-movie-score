@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -76,16 +77,12 @@ def engrave(song: Path) -> dict:
     """Blocking; call it from a worker thread."""
     name = song.stem
     dest = song_dir(name)
-    tmp = STUDIO / f".tmp-{name}"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
     try:
         lysafe.check_file(song)
     except lysafe.UnsafeLy as e:
         # never hand this file to LilyPond; keep the last good score
-        shutil.rmtree(tmp, ignore_errors=True)
         dest.mkdir(parents=True, exist_ok=True)
         result = {
             "name": name, "ok": False,
@@ -95,6 +92,17 @@ def engrave(song: Path) -> dict:
         }
         write_json(dest / "engrave.json", result)
         return result
+    # a fresh folder per run: two runs of the same song (e.g. two studios open) must not
+    # clear each other's files, which looked like "LilyPond-Fehler in Zeile 0"
+    STUDIO.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{name}-", dir=STUDIO))
+    try:
+        return _engrave_in(song, name, dest, tmp, source_mtime, t0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _engrave_in(song: Path, name: str, dest: Path, tmp: Path, source_mtime: float, t0: float) -> dict:
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
     r = run(
         [lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
@@ -124,7 +132,6 @@ def engrave(song: Path) -> dict:
                 (dest / f).unlink(missing_ok=True)
             warnings.append({"file": song.name, "line": 0, "col": 0,
                              "message": "Keine MIDI-Datei erzeugt. Fehlt `\\score { … \\midi { } }`?"})
-    shutil.rmtree(tmp, ignore_errors=True)
 
     result = {
         "name": name,
