@@ -104,6 +104,11 @@ def _inside(path: str | None, base: Path) -> Path | None:
     return p
 
 
+def _private(p: Path) -> bool:
+    """Inside the repo, but not for the chat: git's own folder (config may hold a token)."""
+    return ".git" in p.relative_to(ROOT.resolve()).parts
+
+
 def _song_file(path: str | None) -> Path | None:
     p = _inside(path, SONGS)
     if p and p.parent == SONGS.resolve() and p.suffix == ".ly" and library.NAME_RE.match(p.stem):
@@ -186,11 +191,16 @@ def chip_status(tool_use_id: str, is_error: bool | None, text: str, blocked: Con
 
 def _check_tool(name: str, data: dict[str, Any]) -> str | None:
     if name in ("Read",):
-        return None if _inside(data.get("file_path"), ROOT) else "Im Studio darfst du nur Dateien im Repo lesen."
+        p = _inside(data.get("file_path"), ROOT)
+        if p and _private(p):
+            return "Den Git-Ordner liest du im Studio nicht; für den Verlauf gibt es song_history."
+        return None if p else "Im Studio darfst du nur Dateien im Repo lesen."
     if name in ("Glob", "Grep"):
         path = data.get("path")
         globs = [data.get("pattern")] if name == "Glob" else [data.get("glob")]
-        ok = (path is None or _inside(path, ROOT)) and all(_pattern_ok(g) for g in globs)
+        inside = None if path is None else _inside(path, ROOT)
+        ok = ((path is None or (inside and not _private(inside))) and all(_pattern_ok(g) for g in globs)
+              and not any(".git" in str(g or "").replace("\\", "/").split("/") for g in globs))
         return None if ok else "Im Studio darfst du nur im Repo suchen."
     if name in ("Write", "Edit", "MultiEdit"):
         if not _song_file(data.get("file_path")):
@@ -283,7 +293,6 @@ TOOL_SPECS = {
                          _schema({"song": SONG, "revision": REVISION}, ["song", "revision"])),
     "check_setup": ("Prüft die Einrichtung (wie uv run check --no-download).", _schema({}, [])),
 }
-STUDIO_TOOLS = [STUDIO_PREFIX + n for n in TOOL_SPECS]
 
 
 def studio_server() -> Any:

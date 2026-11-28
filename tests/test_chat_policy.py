@@ -66,6 +66,10 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     # tools that are off in the studio
     ("WebFetch", {"url": "https://example.com"}),
     ("Task", {"prompt": "x"}),
+    # git's own folder: its config may hold a token
+    ("Read", {"file_path": ".git/config"}),
+    ("Glob", {"pattern": ".git/**"}),
+    ("Grep", {"pattern": "token", "path": ".git"}),
     # studio tools: only real songs, revisions git cannot read as options
     (S + "render_song", {"song": "../x"}),
     (S + "render_song", {"song": "/etc/passwd"}),

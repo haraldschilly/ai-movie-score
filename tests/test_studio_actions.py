@@ -97,3 +97,53 @@ def test_without_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     ok, text = actions.run("save_take", {"song": "band", "message": "x"})
     assert ok and "keinen Git-Verlauf" in text
+
+
+# --- review of #12 -------------------------------------------------------------------------
+
+def test_no_commit_into_a_repo_further_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Project unzipped inside a home folder that is itself a git repo: never commit there."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    project = tmp_path / "kid"
+    (project / "songs").mkdir(parents=True)
+    (project / "songs" / "x.ly").write_text("{ c'1 }", encoding="utf-8")
+    monkeypatch.setattr(actions, "ROOT", project)
+    monkeypatch.setattr(actions, "SONGS", project / "songs")
+    ok, text = actions.run("save_take", {"song": "x", "message": "x"})
+    assert ok and "keinen Git-Verlauf" in text
+    assert subprocess.run(["git", "log"], cwd=tmp_path, capture_output=True).returncode != 0  # still no commit
+
+
+def test_nothing_new_with_untracked_files(repo: Path) -> None:
+    (repo / "notizen.txt").write_text("x", encoding="utf-8")
+    assert actions.run("save_take", {"song": "band", "message": "x"}) == (True, actions.NOTHING_NEW)
+
+
+def test_save_without_git_identity(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = repo.parent / "leeres-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home))
+    (repo / "songs" / "band.ly").write_text("{ g'1 }\n", encoding="utf-8")
+    ok, text = actions.run("save_take", {"song": "band", "message": "band: g"})
+    assert ok, text
+    author = subprocess.run(["git", "log", "-1", "--format=%an"], cwd=repo, capture_output=True, text=True).stdout
+    assert author.strip() == "Klangbrücke-Studio"
+
+
+def test_git_env_of_the_starting_shell_is_ignored(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_DIR", "/nowhere")
+    ok, hist = actions.run("song_history", {"song": "band"})
+    assert ok and "start" in hist
+
+
+def test_old_version_is_exactly_the_file(repo: Path) -> None:
+    ok, text = actions.run("old_song_version", {"song": "band", "revision": "HEAD"})
+    assert (ok, text) == (True, "{ c'1 }\n")
+
+
+@pytest.mark.parametrize("args", [{"song": "Band"}, {"song": "band", "lufs": True}])
+def test_parameter_edges(repo: Path, args: dict) -> None:
+    assert actions.problem("render_song", args)
+    assert actions.problem("song_history", {"count": True})
+    assert actions.problem("save_take", {"song": "band", "message": "a\x00b"})
