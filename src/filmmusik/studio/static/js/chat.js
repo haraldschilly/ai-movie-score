@@ -154,7 +154,10 @@ function renderContext() {
 }
 
 // --- model and Claude quota (limits.py) ------------------------------------------------
-export const WINDOWS = { five_hour: "5 Std", seven_day: "Woche", seven_day_opus: "Woche Opus", seven_day_sonnet: "Woche Sonnet" };
+export const WINDOWS = {
+  five_hour: "5 Std", seven_day: "Woche", seven_day_opus: "Woche Opus", seven_day_sonnet: "Woche Sonnet",
+  seven_day_overage_included: "Woche Modell",
+};
 export const clock = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 /** "claude-opus-5-5" -> "Opus 5.5" (a date suffix is dropped); before the first answer the
@@ -230,7 +233,15 @@ function renderControls() {
 function submit(text, { songWide = false } = {}) {
   const c = state.chat || {};
   text = (text ?? $("#chat-text").value).trim();
-  if (!text || c.busy || !c.available || pausedNow(c)) return; // keeps what was typed
+  if (pausedNow(c)) {
+    // keeps what was typed; the status says why nothing happens
+    blip("alert");
+    const st = $("#chat-state");
+    st.classList.add("blink");
+    setTimeout(() => st.classList.toggle("blink", Boolean(state.chat?.busy)), 1800);
+    return;
+  }
+  if (!text || c.busy || !c.available) return;
   // a new song must not be mistaken for a change to the song that happens to be open;
   // "Schneller" & co. mean the whole song: a note clicked long ago must not go with it
   const fresh = /^neuer song\b/i.test(text);

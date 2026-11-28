@@ -111,6 +111,7 @@ class _Studio:
 def studio_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> chat.Chat:
     monkeypatch.setattr(chat, "HISTORY", tmp_path / "chat.json")
     monkeypatch.delenv("STUDIO_RESERVE", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)  # a developer's own key must not change the tests
     return chat.Chat(_Studio())
 
 
@@ -179,6 +180,7 @@ def test_pause_uses_the_percent_the_studio_shows(used: float, reserve: int, paus
 def test_api_key_has_no_windows_and_no_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Old Abo numbers in chat.json must not lock a chat that now pays with an API key."""
     monkeypatch.setattr(chat, "HISTORY", tmp_path / "chat.json")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     first = chat.Chat(_Studio())
     first.limits = limits.from_event({"unifiedWindows": {"seven_day": {"utilization": 0.99,
                                                                        "resetsAt": time.time() + 86400}}}, time.time())
@@ -269,3 +271,66 @@ def test_failed_refresh_keeps_the_conversation(studio_chat: chat.Chat, fake_sdk:
     first = fake_sdk.made[0]
     assert studio_chat.session_id == "s1" and studio_chat.client is first and not first.closed
     assert first.queries == ["eins", "zwei"]
+
+
+# --- second review of #17 ---------------------------------------------------------------------
+
+
+def test_the_per_model_week_counts() -> None:
+    lim = limits.from_event({"unifiedWindows": {
+        "five_hour": {"utilization": 0.1, "resetsAt": NOW + 60},
+        "seven_day_overage_included": {"utilization": 0.8, "resetsAt": NOW + 86400}}}, NOW)
+    assert limits.pause(lim, 25, NOW)["window"] == "seven_day_overage_included"
+
+
+def test_top_level_rejected_counts_with_unified_windows() -> None:
+    raw = {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": NOW + 600,
+           "unifiedWindows": {"five_hour": {"utilization": 0.4, "resetsAt": NOW + 600}}}
+    p = limits.pause(limits.from_event(raw, NOW), 0, NOW)
+    assert p == {"window": "five_hour", "until": int(NOW + 600), "used": 0.4}
+
+
+@pytest.mark.parametrize("saved", ["x", [], {"windows": [1]}, {"windows": {"five_hour": {"used": "viel"}}},
+                                   {"windows": {"five_hour": {"used": 0.9}}, "at": "gestern"}])
+def test_broken_saved_limits_do_not_break_a_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                 fake_sdk: type[_FakeClient], saved: Any) -> None:
+    import json
+
+    monkeypatch.setattr(chat, "HISTORY", tmp_path / "chat.json")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    (tmp_path / "chat.json").write_text(json.dumps({"limits": saved}), encoding="utf-8")
+    c = chat.Chat(_Studio())
+    asyncio.run(c._turn("hallo"))
+    assert not [e for e in c.history if e["role"] == "error"]
+    assert c.limits["windows"]["five_hour"]["used"] == 0.12  # the fresh report replaced the junk
+
+
+def test_a_saved_api_key_does_not_skip_the_pause(studio_chat: chat.Chat) -> None:
+    """Back from an API key to the Abo: what chat.json says about the key does not open the gate."""
+    now = time.time()
+    studio_chat.key_source = "ANTHROPIC_API_KEY"
+    studio_chat.limits = limits.from_event({"unifiedWindows": {"five_hour": {"utilization": 0.9,
+                                                                             "resetsAt": now + 600}}}, now)
+    assert studio_chat.state()["paused"]["window"] == "five_hour"
+
+
+def test_stop_while_reconnecting_sends_nothing(studio_chat: chat.Chat, fake_sdk: type[_FakeClient],
+                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    async def go() -> None:
+        await studio_chat._turn("eins")
+        studio_chat.limits["at"] -= limits.STALE + 1
+        real_connect = _FakeClient.connect
+
+        async def slow_connect(self: _FakeClient) -> None:
+            await asyncio.sleep(0.05)
+            await real_connect(self)
+
+        monkeypatch.setattr(_FakeClient, "connect", slow_connect)
+        turn = asyncio.create_task(studio_chat._turn("zwei"))
+        await asyncio.sleep(0.01)                      # the turn is now waiting for the new connection
+        await studio_chat.handle({"type": "chat.stop"})
+        await turn
+    asyncio.run(go())
+    assert all("zwei" not in c.queries for c in fake_sdk.made)
+    assert studio_chat.busy is False
+    assert studio_chat.history[-1]["text"] == "Gestoppt."

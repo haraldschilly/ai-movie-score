@@ -339,9 +339,11 @@ class Chat:
         self.busy = False
         self.offline_reason: str | None = None
         self.last_cost: float | None = None
-        self.limits: dict[str, Any] = saved.get("limits") or {}  # Claude-Abo: 5 h / week used (limits.py)
+        self.limits: dict[str, Any] = limits.clean(saved.get("limits"))  # Claude-Abo: 5 h / week used
         self.model_name: str | None = saved.get("model_name")    # what the CLI really uses, e.g. claude-opus-5-5
-        self.key_source: str | None = saved.get("key_source")    # "none" = Abo login, else an API key
+        self.key_source: str | None = saved.get("key_source")    # "none" = Abo login, else an API key (shown)
+        self.live_key: str | None = None   # the same, but reported by the CLI in this run (decides)
+        self.stop_requested = False        # STOPP before the request went out (e.g. while reconnecting)
         self.probed_at = 0.0  # last fresh connection made only to get a new usage report
         if self._api_key():
             self.limits = {}  # an API key has no Abo windows; old ones must not lock the chat
@@ -349,7 +351,7 @@ class Chat:
 
     def _api_key(self) -> bool:
         """The chat pays with an API key (it has precedence over the Abo login): no windows."""
-        return bool(os.environ.get("ANTHROPIC_API_KEY")) or self.key_source not in (None, "none")
+        return bool(os.environ.get("ANTHROPIC_API_KEY")) or self.live_key not in (None, "none")
 
     def _pause(self) -> dict[str, Any] | None:
         return None if self._api_key() else limits.pause(self.limits, limits.reserve(), time.time())
@@ -473,6 +475,7 @@ class Chat:
     # -- one turn --------------------------------------------------------------------------
     async def _turn(self, prompt: str) -> None:
         self.busy = True
+        self.stop_requested = False
         self._publish_state()
         chips: dict[str, dict[str, Any]] = {}
         streaming = False
@@ -485,6 +488,9 @@ class Chat:
                     and now - (self.limits.get("at") or 0) > limits.STALE and now - self.probed_at > limits.STALE):
                 await self._refresh()
             client = await self._connect()
+            if self.stop_requested:  # STOPP came while connecting: nothing was sent yet
+                self.hub.publish({"type": "chat_done", "ok": False})
+                return
             await client.query(prompt)
             async for msg in client.receive_response():
                 if isinstance(msg, StreamEvent):
@@ -537,7 +543,8 @@ class Chat:
                         self.session_id = data["session_id"]
                     if msg.subtype == "init":
                         self.model_name = data.get("model") or self.model_name
-                        self.key_source = data.get("apiKeySource") or self.key_source
+                        self.live_key = data.get("apiKeySource") or self.live_key
+                        self.key_source = self.live_key or self.key_source
                         if self._api_key():
                             self.limits = {}
                 elif isinstance(msg, ResultMessage):
@@ -591,9 +598,11 @@ class Chat:
             self.offline_reason = None  # try again; set again if it fails
             self.task = asyncio.create_task(self._turn(self._prompt(text, context)))
         elif kind == "chat.stop":
-            if self.client and self.busy:
+            if self.busy:
+                self.stop_requested = True
                 with contextlib.suppress(Exception):
-                    await self.client.interrupt()
+                    if self.client:
+                        await self.client.interrupt()
                 entry = self._add({"role": "status", "text": "Gestoppt."})
                 self.hub.publish({"type": "chat_message", "entry": entry})
         elif kind == "chat.reset":

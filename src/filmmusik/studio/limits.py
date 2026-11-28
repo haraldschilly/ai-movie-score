@@ -29,6 +29,7 @@ LABELS = {
     "seven_day": "Woche",
     "seven_day_opus": "Woche Opus",
     "seven_day_sonnet": "Woche Sonnet",
+    "seven_day_overage_included": "Woche Modell",  # weekly bucket of one model (newer CLIs)
 }
 # how long a window lasts at most: a window reported without a reset time ends after that
 LENGTH = {"five_hour": 5 * 3600}
@@ -71,7 +72,30 @@ def from_event(raw: dict[str, Any], now: float) -> dict[str, Any]:
             "resets_at": int(resets) if type(resets) in (int, float) else int(now + LENGTH.get(name, WEEK)),
             "status": status,
         }
+    # the window that triggered the event may say "rejected" only at the top level
+    kind = raw.get("rateLimitType")
+    if raw.get("status") == "rejected" and kind in LABELS:
+        w = out.setdefault(kind, {"used": 1.0, "resets_at": None, "status": None})
+        w["status"] = "rejected"
+        if w["resets_at"] is None:
+            resets = raw.get("resetsAt")
+            w["resets_at"] = int(resets) if type(resets) in (int, float) else int(now + LENGTH.get(kind, WEEK))
     return {"windows": out, "at": now}
+
+
+def clean(saved: Any) -> dict[str, Any]:
+    """What chat.json holds, reduced to well-formed windows (a hand-edited file must not break the chat)."""
+    if not isinstance(saved, dict) or not isinstance(saved.get("windows"), dict):
+        return {}
+    at = saved.get("at")
+    windows = {
+        name: {"used": float(w["used"]),
+               "resets_at": int(w["resets_at"]) if type(w.get("resets_at")) in (int, float) else None,
+               "status": w.get("status") if isinstance(w.get("status"), str) else None}
+        for name, w in saved["windows"].items()
+        if name in LABELS and isinstance(w, dict) and type(w.get("used")) in (int, float)
+    }
+    return {"windows": windows, "at": float(at) if type(at) in (int, float) else 0.0} if windows else {}
 
 
 def merge(old: dict[str, Any] | None, new: dict[str, Any]) -> dict[str, Any]:
