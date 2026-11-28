@@ -26,7 +26,7 @@ export function initSongList() {
             },
           },
           el("span.nr", {}, pad(i + 1)),
-          el("span.name", {}, upper(s.title)),
+          el("span.name", {}, el("span", {}, upper(s.title))),
           el("span.sec.num", {}, s.duration ? Math.round(s.duration) : "--"),
         );
         row.classList.toggle("active", s.name === state.current);

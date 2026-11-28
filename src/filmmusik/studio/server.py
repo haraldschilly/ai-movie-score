@@ -14,10 +14,13 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import signal
 import socket
 import sys
 import time
+import unicodedata
+import urllib.parse
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -32,7 +35,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ..tools import OUT, ToolError, setup_console, soundfont
 from . import library
-from .engrave import STUDIO, song_dir
+from .engrave import STUDIO, read_json, song_dir
 from .hub import Hub
 from .master import Master
 from .watch import Watcher
@@ -80,6 +83,16 @@ class Studio:
         # like `uv run check`: may download the SoundFont once
         self.status = await asyncio.to_thread(library.system_status, True)
         self.hub.publish({"type": "status", "status": self.status})
+
+
+def download_disposition(title: str, name: str) -> str:
+    """`attachment` with the song title as file name ("Der Schelm.mp3"), safe for headers."""
+    clean = re.sub(r'[\x00-\x1f\x7f"\\/:*?<>|]+', " ", title).strip(" .") or name
+    clean = " ".join(clean.split())[:80]
+    plain = clean.translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}))
+    ascii_name = unicodedata.normalize("NFKD", plain).encode("ascii", "ignore").decode().strip() or name
+    return (f'attachment; filename="{ascii_name}.mp3"; '
+            f"filename*=UTF-8''{urllib.parse.quote(clean + '.mp3', safe='')}")
 
 
 def not_found(what: str = "Nicht gefunden") -> JSONResponse:
@@ -154,6 +167,12 @@ def make_app(studio: Studio) -> LocalOnly:
         data = library.notes(request.path_params["name"])
         return JSONResponse(data, headers=NO_CACHE) if data else not_found()
 
+    async def engrave_info(request: Request) -> Response:
+        """The last preview run with LilyPond's log, for the Technik view."""
+        name = request.path_params["name"]
+        info = read_json(song_dir(name) / "engrave.json") if library.song_path(name) else None
+        return JSONResponse(info, headers=NO_CACHE) if info else not_found()
+
     def studio_file(filename: str, media_type: str):
         async def handler(request: Request) -> Response:
             name = request.path_params["name"]
@@ -168,7 +187,11 @@ def make_app(studio: Studio) -> LocalOnly:
         p = OUT / f"{name}.mp3"
         if not library.song_path(name) or not p.exists():
             return not_found()
-        return FileResponse(p, media_type="audio/mpeg", headers=NO_CACHE)
+        headers = dict(NO_CACHE)
+        if request.query_params.get("download"):
+            title = (library.summary(name) or {}).get("title") or name
+            headers["Content-Disposition"] = download_disposition(title, name)
+        return FileResponse(p, media_type="audio/mpeg", headers=headers)
 
     async def master_start(request: Request) -> Response:
         name = request.path_params["name"]
@@ -227,6 +250,7 @@ def make_app(studio: Studio) -> LocalOnly:
         Route("/api/songs", songs),
         Route("/api/songs/{name}", song, methods=["GET", "PUT"]),
         Route("/api/songs/{name}/notes", notes),
+        Route("/api/songs/{name}/engrave", engrave_info),
         Route("/api/songs/{name}/score.svg", studio_file("score.svg", "image/svg+xml")),
         Route("/api/songs/{name}/score.midi", studio_file("score.midi", "audio/midi")),
         Route("/api/songs/{name}/master.mp3", master_mp3),

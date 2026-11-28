@@ -6,6 +6,7 @@ import { currentSong, emit, on, songUrl, state } from "./core.js";
 import { describe, locate } from "./lyinfo.js";
 import { blip } from "./sfx.js";
 import { showView, toggleSplit } from "./bridge.js";
+import { attach as attachPlayhead, initPlayhead } from "./playhead.js";
 import { $, el, upper } from "./ui.js";
 
 const XLINK = "http://www.w3.org/1999/xlink";
@@ -22,17 +23,19 @@ export function initScore() {
   const zoomOut = el("button.pill.small.left", { "data-tip": "Noten kleiner", onclick: () => setZoom(zoom - 20) }, "−");
   const zoomIn = el("button.pill.small.right", { "data-tip": "Noten größer", onclick: () => setZoom(zoom + 20) }, "+");
   const zoomVal = el("span.num.zoom-val", {}, `${zoom}`);
-  const splitBtn = el("button.pill.small", {
+  const splitBtn = el("button.pill.small.split-btn", {
     "data-tip": "Code daneben: Noten und LilyPond-Datei nebeneinander zeigen.",
     onclick: () => {
       blip("toggle");
       toggleSplit();
     },
   }, "Code daneben");
+  const scroller = el("div.score-scroll", {}, paper);
   view.replaceChildren(
-    el("div.score-scroll", {}, paper),
+    scroller,
     el("div.score-foot", {}, readout, el("span.spacer"), splitBtn, zoomOut, zoomVal, zoomIn),
   );
+  initPlayhead(paper, scroller);
   const syncSplit = () => splitBtn.classList.toggle("is-on", Boolean(state.prefs.split));
   syncSplit();
   on("split", syncSplit);
@@ -55,6 +58,7 @@ export function initScore() {
       return;
     }
     if (!force && version === loadedVersion) return;
+    const changed = loadedVersion !== null && loadedVersion !== version && loadedVersion.startsWith(`${song.name}@`);
     loadedVersion = version;
     const [svgText, info] = await Promise.all([
       fetch(`${songUrl(song.name, "score.svg")}?v=${song.engrave.score_version}`).then((r) => r.text()),
@@ -87,6 +91,13 @@ export function initScore() {
     }
     sanitize(svg);
     paper.replaceChildren(document.importNode(svg, true));
+    fitViewBox(paper.querySelector("svg"));
+    attachPlayhead();
+    if (changed) {
+      // new version of the same song: line numbers may have moved, so the old pick is stale
+      $("#score-sel").textContent = "Klick auf eine Note";
+      emit("context", null);
+    }
     // re-collect the live (imported) anchors
     anchorsByLine = new Map();
     for (const a of paper.querySelectorAll("a.note")) {
@@ -155,7 +166,8 @@ export function initScore() {
   });
 
   paper.addEventListener("dblclick", (e) => {
-    if (noteAt(e) && !state.prefs.split) showView("code");
+    // with the code beside the score there is nothing to switch; it may be hidden on narrow screens
+    if (noteAt(e) && !$("#view-code").checkVisibility()) showView("code");
   });
 
   on("code:cursor", ({ line, col }) => {
@@ -172,6 +184,24 @@ export function initScore() {
   });
   on("song:update", (s) => load(s));
   on("score:reload", () => load(currentSong(), true));
+}
+
+/** LilyPond crops with its own font metrics; the browser's serif can be wider, so an
+ *  instrument name like "Glockenspiel" would stick out on the left. Grow the viewBox to
+ *  what is really drawn. */
+function fitViewBox(svg) {
+  if (!svg?.viewBox?.baseVal) return;
+  const vb = svg.viewBox.baseVal;
+  let bb;
+  try {
+    bb = svg.getBBox();
+  } catch {
+    return;
+  }
+  const pad = 0.8;
+  const x0 = Math.min(vb.x, bb.x - pad);
+  const x1 = Math.max(vb.x + vb.width, bb.x + bb.width + pad);
+  if (x0 < vb.x || x1 > vb.x + vb.width) svg.setAttribute("viewBox", `${x0} ${vb.y} ${x1 - x0} ${vb.height}`);
 }
 
 function mark(list, cls) {

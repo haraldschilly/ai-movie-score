@@ -157,7 +157,8 @@ def read(path: Path) -> dict:
     return {
         "ppq": ppq,
         "duration": round(duration, 3),
-        "tempos": [{"sec": round(to_sec(t), 4), "bpm": round(60e6 / us, 2)} for t, us in tempos],
+        # q: position in quarter notes, so the score can turn note times (whole notes) into seconds
+        "tempos": [{"sec": round(to_sec(t), 4), "bpm": round(60e6 / us, 2), "q": round(t / ppq, 4)} for t, us in tempos],
         "bars": [b for b in bars if b["sec"] < duration + 0.01],
         "tracks": tracks,
     }

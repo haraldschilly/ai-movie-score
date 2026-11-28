@@ -280,10 +280,14 @@ export function initEditor() {
 
   function setDoc(text, keepCursor = true) {
     const pos = keepCursor ? Math.min(view.state.selection.main.head, text.length) : 0;
+    const top = keepCursor ? view.scrollDOM.scrollTop : 0; // a new version from Claude: stay where you were
     loading = true;
     view.setState(makeState(text));
     view.dispatch({ selection: { anchor: pos } });
     loading = false;
+    view.scrollDOM.scrollTop = top;
+    requestAnimationFrame(() => (view.scrollDOM.scrollTop = top));
+    cursorMoved(view.state);
     showErrors();
   }
 
@@ -415,7 +419,16 @@ export function initEditor() {
   });
   on("score:note", ({ line, col }) => goto(line, col, true));
   on("code:goto", ({ line, col }) => goto(line, col || 0, false));
-  on("view", (v) => v === "code" && requestAnimationFrame(() => view.requestMeasure()));
+  // the code was hidden (display: none) when a note was clicked, so it could not scroll there
+  const reveal = () => {
+    if (!panel.classList.contains("show")) return;
+    requestAnimationFrame(() => {
+      view.requestMeasure();
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "center" }) });
+    });
+  };
+  on("view", reveal);
+  on("split", reveal);
   renderStatus();
 }
 

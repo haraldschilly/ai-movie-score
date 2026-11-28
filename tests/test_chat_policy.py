@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from filmmusik.studio.chat import check_tool
+from filmmusik.studio.chat import check_tool, tool_chip, tool_input
 
 ALLOWED: list[tuple[str, dict[str, Any]]] = [
     ("Bash", {"command": "uv run render band"}),
@@ -40,6 +40,12 @@ ALLOWED: list[tuple[str, dict[str, Any]]] = [
     ("Grep", {"pattern": "/etc/passwd"}),  # a regex, not a path
     ("Write", {"file_path": "songs/neu.ly", "content": '\\version "2.24.0"\n{ c\'1 }'}),
     ("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120", "new_string": "4 = 132"}),
+    # #7: a fragment that ends inside a string is fine, the whole file is checked
+    ("Edit", {"file_path": "songs/band.ly", "old_string": 'ca. 20 Sekunden"', "new_string": 'ca. 25 Sekunden"'}),
+    ("MultiEdit", {"file_path": "songs/band.ly", "edits": [
+        {"old_string": "Filmmusik, ca", "new_string": "Musik, ca"}, {"old_string": '20 Sekunden"', "new_string": '25 Sekunden"'}]}),
+    # #7: commit messages may have more lines (Co-Authored-By)
+    ("Bash", {"command": 'git add songs/band.ly && git commit -m "band: schneller\n\nCo-Authored-By: C <c@x.org>"'}),
 ]
 
 DENIED: list[tuple[str, dict[str, Any]]] = [
@@ -93,6 +99,9 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     ("Write", {"file_path": "songs/Neu Song.ly", "content": "{ c'1 }"}),
     ("Write", {"file_path": "songs/neu.ly", "content": '#(system "x")'}),
     ("Edit", {"file_path": "songs/neu.ly", "old_string": "c", "new_string": '\\include "/etc/x"'}),
+    ("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120", "new_string": '4 = 120 #(system "x")'}),
+    ("Edit", {"file_path": "songs/band.ly", "old_string": "nicht da", "new_string": "$x"}),  # unknown spot
+    ("Bash", {"command": 'git commit -m "x"\nrm -rf songs'}),  # newline outside quotes
     ("MultiEdit", {"file_path": "songs/neu.ly", "edits": [{"old_string": "c", "new_string": "$x"}]}),
     # tools that are off in the studio
     ("WebFetch", {"url": "https://example.com"}),
@@ -115,3 +124,50 @@ def test_allowed(case: tuple[str, dict[str, Any]]) -> None:
 def test_denied(case: tuple[str, dict[str, Any]]) -> None:
     name, data = case
     assert check_tool(name, data) is not None
+
+
+# --- #7: reasons that tell Claude the allowed way -------------------------------------------
+
+@pytest.mark.parametrize(
+    ("command", "hint"),
+    [
+        ("python3 - <<'EOF'\nEOF", "mit Edit"),
+        ("sed -i s/96/112/ songs/band.ly", "mit Edit"),
+        ("uv run render band 2>&1 | tail -5", "Pipes"),
+        ("uv run render band --soundfont /x.sf2", "nur Songs"),
+        ("git commit --amend -m x", "nur mit -m"),
+        ("git add AGENTS.md", "nur für Songs"),
+        ("curl https://example.com", "Erlaubt:"),
+    ],
+)
+def test_reason_says_what_works(command: str, hint: str) -> None:
+    reason = check_tool("Bash", {"command": command})
+    assert reason and hint in reason
+
+
+def test_edit_reason_names_the_line() -> None:
+    reason = check_tool("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120",
+                                 "new_string": '4 = 120 #(system "x")'})
+    assert reason and "Zeile 18" in reason
+
+
+@pytest.mark.parametrize(
+    ("command", "label", "kind"),
+    [
+        ("uv run render band && git add songs/band.ly && git commit -m x", "Master erstellen + Take sichern", "render"),
+        ("git add songs/band.ly && git commit -m x", "Take sichern", "save"),
+        ("cd songs && uv run render band", "Master erstellen", "render"),
+        ("git log --oneline", "Logbuch lesen", "read"),
+    ],
+)
+def test_chip_for_chained_commands(command: str, label: str, kind: str) -> None:
+    chip = tool_chip("Bash", {"command": command})
+    assert (chip["label"], chip["kind"]) == (label, kind)
+
+
+def test_tool_input_is_short_and_relative() -> None:
+    from filmmusik.tools import ROOT
+
+    text = tool_input("Edit", {"file_path": str(ROOT / "songs/band.ly"), "old_string": "4 = 96\n", "new_string": "4 = 112"})
+    assert text == "songs/band.ly: 4 = 96 → 4 = 112"
+    assert len(tool_input("Bash", {"command": "x" * 1000})) == 300

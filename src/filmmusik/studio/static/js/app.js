@@ -10,6 +10,7 @@ import { initPlayer } from "./player.js";
 import { initScore } from "./score.js";
 import { blip } from "./sfx.js";
 import { initSongList } from "./songlist.js";
+import { initTechnik } from "./technik.js";
 import { initTicker } from "./ticker.js";
 import { initTracks } from "./tracks.js";
 import { initTransport } from "./transport.js";
@@ -27,6 +28,7 @@ initTracks();
 initAnalysis();
 initTicker();
 initChat();
+initTechnik();
 
 on("song:select", loadNotes);
 on("song:update", loadNotes);
@@ -40,14 +42,15 @@ on("ws:hello", (m) => {
   setSongs(m.songs || []);
   emit("status", state.status);
   emit("chat:state", state.chat);
-  const wanted = state.current || state.prefs.last;
-  if (wanted && state.songs.has(wanted)) {
-    const keep = state.current;
+  // after a reconnect: stay on the open song. At the start: with "Folgen" on, the song that
+  // was changed last (that is where the work is), otherwise the one picked last time.
+  const latest = [...state.songs.values()].sort((a, b) => b.mtime - a.mtime)[0];
+  const keep = state.current;
+  const wanted = [keep, state.prefs.follow ? latest?.name : state.prefs.last, latest?.name]
+    .find((n) => n && state.songs.has(n));
+  if (wanted) {
     state.current = null; // force a fresh render after reconnect
-    select(keep || wanted, { user: true });
-  } else if (state.songs.size) {
-    const latest = [...state.songs.values()].sort((a, b) => b.mtime - a.mtime)[0];
-    select(latest.name, { user: true });
+    select(wanted, { user: true });
   }
 });
 

@@ -91,3 +91,30 @@ export const cssColor = (name) => getComputedStyle(document.body).getPropertyVal
 /** German note name for a MIDI pitch: 69 -> "A4", 70 -> "B4" (= b flat), 71 -> "H4". */
 const NAMES = ["C", "CIS", "D", "ES", "E", "F", "FIS", "G", "GIS", "A", "B", "H"];
 export const noteName = (p) => `${NAMES[p % 12]}${Math.floor(p / 12) - 1}`;
+
+/** A small LCARS question box: resolves with the value of the button pressed (null for Esc). */
+export function ask({ title, text, buttons }) {
+  return new Promise((resolve) => {
+    const dlg = el(
+      "dialog.ask",
+      { "aria-labelledby": "ask-title" },
+      el("div.ask-head#ask-title", {}, title),
+      el("p.ask-text", {}, text),
+      el(
+        "div.ask-buttons",
+        {},
+        ...buttons.map((b) =>
+          el(`button.pill${b.primary ? ".primary" : ""}`, { type: "button", onclick: () => dlg.close(String(b.value)) }, b.label),
+        ),
+      ),
+    );
+    dlg.addEventListener("close", () => {
+      const v = dlg.returnValue;
+      dlg.remove();
+      resolve(v && v !== "null" ? v : null);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    dlg.querySelector(".pill.primary")?.focus();
+  });
+}

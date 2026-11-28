@@ -66,7 +66,7 @@
             data-tip="Töne: kurze Piepser beim Klicken an oder aus.">
       <span class="label">Töne</span></button>
     <button class="block" id="btn-engineer" aria-pressed="false"
-            data-tip="Technik: zeigt Details für Toningenieure, zum Beispiel das Protokoll.">
+            data-tip="Technik: zeigt statt des Mischpults, was im Hintergrund passiert: Protokolle von Noten und Master, Systemcheck und was Claude gemacht hat.">
       <span class="label">Technik</span></button>
     <div class="block fill"><span class="label" id="arm-clock">--:--</span></div>
     <div class="block" data-tip="Abtastrate der fertigen MP3: 48 000 Messpunkte pro Sekunde, wie im Video.">
@@ -84,10 +84,11 @@
       <span class="meta" id="song-meta"></span>
       <span class="spacer"></span>
       <span class="chip" id="engrave-chip">Vorschau</span>
-      <span class="chip alert" id="master-chip" hidden></span>
       <button class="pill" id="btn-master"
               data-tip="Master erstellen: macht aus den Noten die fertige MP3 für deinen Film (dauert ein paar Sekunden).">
         Master erstellen</button>
+      <a class="pill" id="btn-download" hidden download
+         data-tip="MP3 herunterladen: die fertige Musik für dein Videoprogramm.">MP3 herunterladen</a>
     </div>
     <div class="stage-alert" id="stage-alert" role="alert">
       <span class="msg" id="alert-msg"></span>
@@ -113,6 +114,9 @@
   </section>
 
   <nav class="arm right" aria-label="Kommunikation">
+    <button class="block" id="btn-chat" aria-pressed="true"
+            data-tip="Chat: das Gespräch mit Claude ein- oder ausklappen. Eingeklappt haben die Noten mehr Platz.">
+      <span class="label">Chat</span></button>
     <button class="block" id="btn-newchat" aria-disabled="true"
             data-tip="Neu: ein neues Gespräch mit Claude beginnen.">
       <span class="label">Neu</span></button>
@@ -134,11 +138,14 @@
   </section>
 
   <section class="mixer" aria-label="Mischpult">
-    <div class="framebox">
+    <div class="framebox mix">
       <span class="framebox-label">Mischpult</span>
       <div class="mixer-strips" id="mixer-strips">
         <div class="standby"><span class="num">16</span>Mischpult bereit</div>
       </div>
+    </div>
+    <div class="framebox technik" id="technik" aria-label="Technik">
+      <span class="framebox-label">Technik</span>
     </div>
   </section>
 
@@ -165,5 +172,6 @@
 </div>
 
 <div id="tooltip" role="tooltip"></div>
+<div class="too-small" role="alert">Das Studio braucht ein größeres Fenster.<br>Mach das Fenster größer oder drück F11.</div>
 </body>
 </html>

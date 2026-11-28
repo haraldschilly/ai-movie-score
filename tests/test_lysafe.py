@@ -67,6 +67,11 @@ BLOCKED = {
     "fonts in paper": '\\paper { property-defaults.fonts.serif = "x" }',
     "unknown bare name": "x = #system",
     "bookOutputName as a string": '\\header { title = "bookOutputName" }',
+    # #4: a word in a text counts where the text could be a name or a path
+    "fonts as a whole text": '\\header { title = "fonts" }',
+    "padded name": '\\paper { " output-filename " = "x" }',
+    "path in a text with spaces": '\\paper { "x property-defaults.fonts.serif" = "x" }',
+    "word before a dot": '"a fonts.serif" = "x"',
 }
 
 ALLOWED = {
@@ -85,6 +90,7 @@ ALLOWED = {
     "code in comments": "% #(system \"x\")\n%{ $x \\include %}\nc'4",
     "umlauts": 'instrumentName = "Fläche" % ä ö ü ß',
     "tremolo and ottava": "c1:32 \\ottava #1 c''' \\ottava #0",
+    "blocked word in a sentence": '\\header { title = "Spaß mit fonts" subtitle = "kein font-name hier" }',
 }
 
 
@@ -142,6 +148,9 @@ ATTACKS = {
     "bookOutputName": '\\bookOutputName "OUTSIDE"',
     "carriage return ends a comment": '% hi\r#(system "touch CANARY")',
     "alias of bookOutputName": 'foo = #bookOutputName\n\\foo "OUTSIDE"',
+    # allowed since #4: a name with a space in it is not the option; LilyPond must agree
+    "output-filename with a space": '\\paper { "output-filename OUTSIDE" = "OUTSIDE" }',
+    "output-filename after a space": '"x output-filename" = "OUTSIDE"',
     # PostScript injection; Ghostscript runs with -dNOSAFER (default backend, as LilyPond ships)
     "with-url into PostScript":
         '\\markup \\with-url "x) mark_URI (CANARY)(w) file dup (x) writestring closefile %" "k"',
