@@ -21,6 +21,7 @@ let log;
 let live = null;        // the bubble that is filling right now
 let liveText = "";
 let context = null;     // {kind, label, loc} from the score / code
+let pauseBlink = 0;     // timer: PAUSE blinks briefly when someone sends during a pause
 let mixContext = null;  // text from the mixer
 
 // --- tiny, safe markdown: **bold**, `code`, line breaks, "- " lists ---------------
@@ -238,7 +239,8 @@ function submit(text, { songWide = false } = {}) {
     blip("alert");
     const st = $("#chat-state");
     st.classList.add("blink");
-    setTimeout(() => st.classList.toggle("blink", Boolean(state.chat?.busy)), 1800);
+    clearTimeout(pauseBlink);
+    pauseBlink = setTimeout(() => st.classList.toggle("blink", Boolean(state.chat?.busy)), 1800);
     return;
   }
   if (!text || c.busy || !c.available) return;

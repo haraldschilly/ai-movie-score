@@ -291,7 +291,11 @@ def test_top_level_rejected_counts_with_unified_windows() -> None:
 
 
 @pytest.mark.parametrize("saved", ["x", [], {"windows": [1]}, {"windows": {"five_hour": {"used": "viel"}}},
-                                   {"windows": {"five_hour": {"used": 0.9}}, "at": "gestern"}])
+                                   {"windows": {"five_hour": {"used": 0.9}}, "at": "gestern"},
+                                   {"windows": {"five_hour": {"used": 0.9}}},
+                                   {"windows": {"five_hour": {"used": float("nan"), "resets_at": 2e9}}},
+                                   {"windows": {"five_hour": {"used": 0.9, "resets_at": float("inf")}}},
+                                   {"windows": {"five_hour": {"used": 0.9, "resets_at": 1e300}}}])
 def test_broken_saved_limits_do_not_break_a_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                  fake_sdk: type[_FakeClient], saved: Any) -> None:
     import json
@@ -300,6 +304,9 @@ def test_broken_saved_limits_do_not_break_a_turn(tmp_path: Path, monkeypatch: py
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     (tmp_path / "chat.json").write_text(json.dumps({"limits": saved}), encoding="utf-8")
     c = chat.Chat(_Studio())
+    assert c.state()["paused"] is None  # the junk neither locks the chat …
+    asyncio.run(c.handle({"type": "chat.send", "text": "hallo"}))
+    assert c.task is not None           # … nor stops a message from going out
     asyncio.run(c._turn("hallo"))
     assert not [e for e in c.history if e["role"] == "error"]
     assert c.limits["windows"]["five_hour"]["used"] == 0.12  # the fresh report replaced the junk
@@ -334,3 +341,13 @@ def test_stop_while_reconnecting_sends_nothing(studio_chat: chat.Chat, fake_sdk:
     assert all("zwei" not in c.queries for c in fake_sdk.made)
     assert studio_chat.busy is False
     assert studio_chat.history[-1]["text"] == "Gestoppt."
+
+
+def test_top_level_reset_time_wins_over_the_guess() -> None:
+    raw = {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": NOW + 600,
+           "unifiedWindows": {"five_hour": {"utilization": 0.4}}}
+    assert limits.from_event(raw, NOW)["windows"]["five_hour"]["resets_at"] == int(NOW + 600)
+
+
+def test_window_without_any_time_never_pauses() -> None:
+    assert limits.pause({"windows": {"five_hour": {"used": 0.99}}}, 25, NOW) is None
