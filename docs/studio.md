@@ -190,15 +190,21 @@ abgekürzten Optionen mehr an). Bei `uv run check` nur `--no-download`, bei `git
 Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch nicht in `{…,…}`.
 
 **Sandbox (nur Linux).** Ist `bubblewrap` installiert, startet `render` und die Vorschau LilyPond
-über `sandbox.py` in `bwrap`: keine Netzwerk-, Prozess- oder IPC-Namensräume nach außen, leere
-Umgebung (keine API-Keys), das System nur lesbar, `/home`, `/root`, `/run` und `/tmp` leer, das Repo
-nur lesbar, beschreibbar nur der Arbeitsordner dieses Laufs. LilyPond bekommt außerdem genau die
-geprüften Bytes als Kopie in diesem Ordner (keine Lücke mehr zwischen Prüfen und Lesen). Ubuntu
-erlaubt Benutzer-Namensräume nur dem installierten `/usr/bin/bwrap` (AppArmor-Profil); ein
+über `sandbox.py` in `bwrap`: kein Netz, keine Prozesse oder IPC nach außen, leere Umgebung (keine
+API-Keys, Meldungen immer englisch). Eingebunden wird nur, was LilyPond braucht (eine Positivliste):
+`/usr` und `/etc` nur lesbar, LilyPonds eigene Installation, bei der Vorschau `studio-settings.ly`,
+und als einziges beschreibbar der Arbeitsordner dieses Laufs. Home-Ordner, `/srv`, `/var`, `/opt`,
+`/run` und das Repo mit `.git` gibt es darin gar nicht. LilyPond bekommt die geprüften Bytes als
+Kopie in diesem Ordner (keine Lücke zwischen Prüfen und Lesen, auch ohne Sandbox). Zurück kommen nur
+die erwarteten Dateien (`<name>.pdf`, `.midi`, `.cropped.svg`), und nur als normale Datei:
+`sandbox.take()` öffnet ohne Links zu folgen und mit Größengrenze, ein untergeschobener Symlink
+(z. B. auf `~/.ssh/…`), eine FIFO oder eine Riesendatei gilt als fehlgeschlagener Lauf.
+Ubuntu erlaubt Benutzer-Namensräume nur dem installierten `/usr/bin/bwrap` (AppArmor-Profil); ein
 selbst entpacktes `bwrap` reicht dort nicht. Fehlt bubblewrap oder startet es nicht, läuft LilyPond
-ohne Sandbox weiter, `uv run check` und Technik → System zeigen das. Windows und macOS: keine
-Sandbox (keine Feature-Parität, siehe README). `tests/test_sandbox.py` prüft die Wände mit echten
-Prozessen und einem Song mit `#(system …)`; die CI installiert dafür bubblewrap.
+ohne Sandbox weiter, `uv run check` und Technik → System zeigen das; ein fehlgeschlagener Test wird
+nicht gemerkt, der nächste Lauf versucht es wieder. Windows und macOS: keine Sandbox (keine
+Feature-Parität, siehe README). `tests/test_sandbox.py` prüft die Wände mit echten Prozessen, einem
+Song mit `#(system …)` und untergeschobenen Links; die CI installiert dafür bubblewrap.
 
 **Songs sind Programme.** In einer `.ly`-Datei startet `#(…)` oder `$…` Scheme-Code, und der kann
 Shell-Befehle ausführen. LilyPond hat seit 2.23.12 kein `-dsafe` mehr. Deshalb prüft

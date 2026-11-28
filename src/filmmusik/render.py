@@ -187,9 +187,13 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
             print(log)
         if r.returncode:
             raise SongError("LilyPond-Fehler (siehe oben: Dateiname:Zeile:Spalte)")
-        for f in work.iterdir():
-            if f.suffix in (".pdf", ".midi", ".mid"):
-                f.replace(OUT / f.name)
+        # only the expected files, and only as regular files (no links planted by the song)
+        if not sandbox.take(work / f"{name}.pdf", OUT / f"{name}.pdf"):
+            raise SongError("LilyPond hat kein gültiges PDF erzeugt.")
+        for ext in (".midi", ".mid"):
+            if (work / f"{name}{ext}").exists() or (work / f"{name}{ext}").is_symlink():
+                if not sandbox.take(work / f"{name}{ext}", OUT / f"{name}{ext}", limit=5_000_000):
+                    raise SongError("LilyPond hat keine gültige MIDI-Datei erzeugt.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
     midi = next((OUT / f"{name}{e}" for e in (".midi", ".mid") if (OUT / f"{name}{e}").exists()), None)

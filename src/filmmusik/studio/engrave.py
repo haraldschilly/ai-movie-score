@@ -109,24 +109,25 @@ def engrave(song: Path) -> dict:
     r = run(
         sandbox.wrap([lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
                       f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(copy)],
-                     writable=tmp),
+                     writable=tmp, readable=[SETTINGS]),
         check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
     )
     log = "\n".join(line for line in (r.stderr or "").splitlines() if not any(n in line for n in NOISE))
     log = log.replace(rel(copy), rel(song)).replace(copy.as_posix(), rel(song))
     errors, warnings = diagnostics(log)
     svg = tmp / f"{name}.cropped.svg"
-    mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid") if (tmp / f"{name}{e}").exists()), None)
-    ok = r.returncode == 0 and svg.exists()
-    if not ok and not errors:
-        errors.append({"file": song.name, "line": 0, "col": 0,
-                       "message": log.strip().splitlines()[-1] if log.strip() else "LilyPond-Fehler"})
-
+    mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid")
+                if (tmp / f"{name}{e}").exists() or (tmp / f"{name}{e}").is_symlink()), None)
     dest.mkdir(parents=True, exist_ok=True)
+    # only regular files come out of the job folder (no links or FIFOs the song may have left)
+    ok = r.returncode == 0 and sandbox.take(svg, dest / "score.svg")
+    if not ok and not errors:
+        last = log.strip().splitlines()[-1] if log.strip() else "LilyPond-Fehler"
+        errors.append({"file": song.name, "line": 0, "col": 0,
+                       "message": last if r.returncode else "Keine gültige Partitur erzeugt."})
+
     if ok:
-        svg.replace(dest / "score.svg")
-        if mid:
-            mid.replace(dest / "score.midi")
+        if mid and sandbox.take(mid, dest / "score.midi", limit=5_000_000):
             try:
                 write_json(dest / "notes.json", midi.read(dest / "score.midi"))
             except (ValueError, IndexError) as e:

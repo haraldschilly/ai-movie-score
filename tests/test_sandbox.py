@@ -34,22 +34,19 @@ def test_without_sandbox_argv_is_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_
 def test_walls_in_the_command_line(tmp_path: Path) -> None:
     args = sandbox._base("/usr/bin/bwrap", tmp_path)
     joined = " ".join(args)
-    for wall in ("--unshare-all", "--clearenv", "--die-with-parent", "--tmpfs /home", "--tmpfs /run",
-                 "--ro-bind / /", f"--ro-bind {ROOT} {ROOT}", f"--bind {tmp_path.resolve()} {tmp_path.resolve()}"):
+    for wall in ("--unshare-all", "--clearenv", "--die-with-parent", "--ro-bind /usr /usr",
+                 f"--bind {tmp_path.resolve()} {tmp_path.resolve()}", "--setenv LC_ALL C.UTF-8"):
         assert wall in joined
-    # order matters: the writable folder is mounted after (= on top of) the read-only repo
-    assert joined.index(f"--ro-bind {ROOT} ") < joined.index(f"--bind {tmp_path.resolve()} ")
+    # an allowlist: no root, no home, no repo mounted
+    assert "--ro-bind / /" not in joined and f"--ro-bind {ROOT} " not in joined and "/home " not in joined
     assert args[-1] == "--"
 
 
 def test_switch_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    sandbox.status.cache_clear()
+    monkeypatch.setattr(sandbox, "_active", None)
     monkeypatch.setenv("FILMMUSIK_SANDBOX", "0")
-    try:
-        assert sandbox.status() == (False, "aus (FILMMUSIK_SANDBOX=0)")
-    finally:
-        monkeypatch.delenv("FILMMUSIK_SANDBOX")
-        sandbox.status.cache_clear()
+    assert sandbox.status() == (False, "aus (FILMMUSIK_SANDBOX=0)")
+    assert sandbox._active is None  # a negative result is not remembered
 
 
 def _in_sandbox(script: str, writable: Path) -> subprocess.CompletedProcess:
@@ -125,3 +122,59 @@ def test_engrave_uses_the_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     result = engrave.engrave(song)
     assert result["ok"], result["errors"]
     assert os.path.exists(work / "klein" / "score.svg")
+
+
+@needs_sandbox
+def test_outside_folders_do_not_exist(work: Path) -> None:
+    r = _in_sandbox(f"ls {Path.home()} /srv /var/lib /opt {ROOT}/.git 2>&1; ls {ROOT}", work)
+    assert "No such file" in r.stdout and ".git" not in r.stdout.split("No such file")[-1]
+    assert "songs" not in r.stdout  # the repo is not mounted, only the path down to the work folder
+
+
+@pytest.mark.parametrize("kind", ["symlink", "fifo", "big", "dir"])
+def test_take_refuses_anything_but_a_regular_file(tmp_path: Path, kind: str) -> None:
+    secret = tmp_path / "secret"
+    secret.write_text("geheim", encoding="utf-8")
+    src, dest = tmp_path / "x.pdf", tmp_path / "out.pdf"
+    if kind == "symlink":
+        src.symlink_to(secret)
+    elif kind == "fifo":
+        os.mkfifo(src)
+    elif kind == "big":
+        src.write_bytes(b"0" * 101)
+    else:
+        src.mkdir()
+    assert sandbox.take(src, dest, limit=100) is False
+    assert not dest.exists()
+
+
+def test_take_copies_a_regular_file(tmp_path: Path) -> None:
+    (tmp_path / "x.pdf").write_bytes(b"%PDF")
+    assert sandbox.take(tmp_path / "x.pdf", tmp_path / "y.pdf")
+    assert (tmp_path / "y.pdf").read_bytes() == b"%PDF"
+
+
+@needs_sandbox
+def test_planted_links_do_not_reach_the_studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: Path) -> None:
+    """Review of #13: a song (lysafe bypassed) leaves symlinks instead of its SVG and MIDI."""
+    from filmmusik import lysafe
+    from filmmusik.studio import engrave
+
+    secret = Path.home() / ".filmmusik-sandbox-secret"
+    secret.write_text("geheim", encoding="utf-8")
+    monkeypatch.setattr(engrave, "STUDIO", work)
+    monkeypatch.setattr(lysafe, "check_source", lambda src: None)
+    job = work / ".tmp-x"  # engrave's job folder: the only writable place in the sandbox
+    song = tmp_path / "x.ly"
+    song.write_text(
+        '\\version "2.24.0"\n'
+        f'#(begin (system "ln -s {secret} {job}/x.cropped.svg; ln -s /dev/zero {job}/x.midi") (primitive-exit 0))\n',
+        encoding="utf-8",
+    )
+    try:
+        result = engrave.engrave(song)
+    finally:
+        secret.unlink()
+    svg = work / "x" / "score.svg"
+    assert not result["ok"]
+    assert not svg.exists() or (not svg.is_symlink() and "geheim" not in svg.read_text(errors="replace"))
