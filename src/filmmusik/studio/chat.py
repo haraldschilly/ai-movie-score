@@ -106,7 +106,7 @@ def _inside(path: str | None, base: Path) -> Path | None:
 
 def _private(p: Path) -> bool:
     """Inside the repo, but not for the chat: git's own folder (config may hold a token)."""
-    return ".git" in p.relative_to(ROOT.resolve()).parts
+    return any(part.casefold() == ".git" for part in p.relative_to(ROOT.resolve()).parts)  # .GIT on macOS too
 
 
 def _song_file(path: str | None) -> Path | None:
@@ -200,7 +200,7 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
         globs = [data.get("pattern")] if name == "Glob" else [data.get("glob")]
         inside = None if path is None else _inside(path, ROOT)
         ok = ((path is None or (inside and not _private(inside))) and all(_pattern_ok(g) for g in globs)
-              and not any(".git" in str(g or "").replace("\\", "/").split("/") for g in globs))
+              and not any(".git" in str(g or "").casefold().replace("\\", "/").split("/") for g in globs))
         return None if ok else "Im Studio darfst du nur im Repo suchen."
     if name in ("Write", "Edit", "MultiEdit"):
         if not _song_file(data.get("file_path")):

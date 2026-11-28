@@ -70,6 +70,9 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     ("Read", {"file_path": ".git/config"}),
     ("Glob", {"pattern": ".git/**"}),
     ("Grep", {"pattern": "token", "path": ".git"}),
+    ("Read", {"file_path": ".GIT/config"}),  # case-insensitive file systems (macOS)
+    ("Grep", {"pattern": "token", "path": ".Git"}),
+    ("Glob", {"pattern": ".GIT/*"}),
     # studio tools: only real songs, revisions git cannot read as options
     (S + "render_song", {"song": "../x"}),
     (S + "render_song", {"song": "/etc/passwd"}),

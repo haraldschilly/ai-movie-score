@@ -63,7 +63,7 @@ def _git(*args: str) -> tuple[int, str]:
 
 
 def song_problem(song: Any) -> str | None:
-    if not isinstance(song, str) or not library.NAME_RE.match(song):
+    if not isinstance(song, str) or not library.NAME_RE.fullmatch(song):
         return "Songname: nur der Name ohne Endung, z. B. „band“ (klein, ohne Umlaute und Leerzeichen)."
     # exactly as on disk (Band ≠ band, also on file systems that ignore case)
     if f"{song}.ly" not in {p.name for p in SONGS.glob("*.ly")}:
@@ -96,7 +96,7 @@ def problem(action: str, args: dict[str, Any]) -> str | None:
         rev = args.get("revision")
         if rev in (None, "") and action == "song_diff":
             return None
-        if not isinstance(rev, str) or not REVISION.match(rev):
+        if not isinstance(rev, str) or not REVISION.fullmatch(rev):
             return "revision: HEAD, HEAD~2 oder eine Commit-Nummer aus song_history (z. B. 3f2a9c1)."
     elif action not in ("song_history",):
         return f"Unbekanntes Studio-Werkzeug {action}."
@@ -118,10 +118,10 @@ def check_setup() -> Result:
 
 def _is_repo() -> bool:
     """A git repo of its own at ROOT, not some repo further up (a home folder kept in git)."""
-    code, out = _git("rev-parse", "--show-toplevel")
+    code, out, _ = _call(["git", "rev-parse", "--show-toplevel"], timeout=60)  # stdout only
     try:
-        return code == 0 and Path(out.splitlines()[-1]).resolve() == Path(ROOT).resolve()
-    except (IndexError, OSError):
+        return code == 0 and Path(out.strip()).resolve() == Path(ROOT).resolve()
+    except OSError:
         return False
 
 
@@ -133,14 +133,17 @@ def save_take(song: str, message: str) -> Result:
     if not _is_repo():
         return True, NO_GIT
     path = f"songs/{song}.ly"
-    if not _git("status", "--porcelain", "--", path)[1].strip():
+    if not _git("status", "--porcelain", "--untracked-files=all", "--", path)[1].strip():
         return True, NOTHING_NEW
     code, out = _git("add", "--", path)
     if code:
         return False, out
     # a fresh computer may have no git name yet: then sign as the studio instead of failing
-    who = [] if _git("config", "user.email")[1].strip() else ["-c", "user.name=Klangbrücke-Studio",
-                                                               "-c", "user.email=studio@localhost"]
+    who = []
+    if not _git("config", "user.name")[1].strip():
+        who += ["-c", "user.name=Klangbrücke-Studio"]
+    if not _git("config", "user.email")[1].strip():
+        who += ["-c", "user.email=studio@localhost"]
     # only this song, even if other files are staged
     code, out = _git(*who, "commit", "-m", message.strip(), "--", path)
     return code == 0, out

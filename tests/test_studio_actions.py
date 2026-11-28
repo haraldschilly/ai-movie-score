@@ -147,3 +147,18 @@ def test_parameter_edges(repo: Path, args: dict) -> None:
     assert actions.problem("render_song", args)
     assert actions.problem("song_history", {"count": True})
     assert actions.problem("save_take", {"song": "band", "message": "a\x00b"})
+
+
+# --- second review of #12 --------------------------------------------------------------------
+
+def test_new_song_is_saved_even_if_untracked_files_are_hidden(repo: Path) -> None:
+    subprocess.run(["git", "config", "status.showUntrackedFiles", "no"], cwd=repo, check=True)
+    (repo / "songs" / "neu.ly").write_text("{ a'1 }\n", encoding="utf-8")
+    ok, text = actions.run("save_take", {"song": "neu", "message": "neu"})
+    assert ok and text != actions.NOTHING_NEW, text
+    assert "songs/neu.ly" in _log(repo)
+
+
+def test_trailing_newline_is_not_a_name(repo: Path) -> None:
+    assert actions.problem("old_song_version", {"song": "band", "revision": "HEAD\n"})
+    assert actions.problem("render_song", {"song": "band\n"})
