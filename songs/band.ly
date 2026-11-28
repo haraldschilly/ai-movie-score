@@ -37,19 +37,21 @@ melodie = \relative c'' {
   g1 |                              % Schlusston: g, der "Heimat-Ton" von G-Dur
 }
 
-% --- Gitarre: schrummt die Akkorde (Achtel = schnelles Schrummen)
-gitarre = \relative c' {
+% --- Gitarre: schrummt die Akkorde mit Pausen dazwischen, das lässt Luft zum Atmen
+% "q" = nochmal derselbe Akkord, ">" = betont (etwas lauter angeschlagen)
+gitarre = \fixed c' {
   \global
-  <g b d>8\mf \repeat unfold 7 <g b d>8 |   % "repeat unfold 7" = noch 7-mal hintereinander
-  \repeat unfold 8 <fis a d>8 |
-  \repeat unfold 8 <e g b>8 |
-  \repeat unfold 8 <e g c>8 |
-  <g b d>8\f \repeat unfold 7 <g b d>8 |
-  \repeat unfold 8 <fis a d>8 |
-  \repeat unfold 8 <e g b>8 |
-  \repeat unfold 8 <e g c>8 |
-  \repeat unfold 8 <fis a d>8 |
-  <g b d>1 |
+  \clef "treble_8"
+  <g, d g b>4->\mp q8 q r q q4 |        % Rhythmus: lang, kurz-kurz, Pause, kurz, lang
+  <a, d fis a>4-> q8 q r q q4 |
+  <g, b, e g>4-> q8 q r q q4 |
+  <g, c e g>4-> q4 q8 q q4 |            % am Ende jeder Zeile ein bisschen anders
+  <g, d g b>4->\mf q8 q r q q4 |        % mf statt f: die Melodie bleibt vorne
+  <a, d fis a>4-> q8 q r q q4 |
+  <g, b, e g>4-> q8 q r q q4 |
+  <g, c e g>4-> q4 q8 q q4 |
+  <a, d fis a>4-> q8 q q4-> q8 q |      % zwei Betonungen: gleich ist Schluss!
+  <g, d g b d'>1 |                      % letzter Akkord darf ausklingen
 }
 
 % --- Bass: spielt den Grundton jedes Akkords
