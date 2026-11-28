@@ -29,16 +29,23 @@ from .tools import (
 )
 
 
-def studio_line() -> str:
-    """Is the Klangbrücke studio running? (server.json + a quick request, no PID tricks)"""
+def running_studio() -> str | None:
+    """URL of the running Klangbrücke studio, or None (server.json + a quick request, no PID tricks)."""
     try:
         info = json.loads((OUT / ".studio" / "server.json").read_text(encoding="utf-8"))
         with urllib.request.urlopen(info["url"] + "api/state", timeout=0.7) as r:
             if r.status == 200:
-                return (f"Studio: läuft auf {info['url']} – dort sieht und hört man alles live, "
-                        "also `uv run render <name>` ohne --open")
+                return info["url"]
     except Exception:  # noqa: BLE001 - not running, stale file or no network stack
         pass
+    return None
+
+
+def studio_line() -> str:
+    url = running_studio()
+    if url:
+        return (f"Studio: läuft auf {url} – dort sieht und hört man alles live, "
+                "also `uv run render <name>` ohne --open")
     return "Studio: aus (starten mit `uv run studio` oder Doppelklick auf „Studio starten“)"
 
 

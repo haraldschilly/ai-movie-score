@@ -21,6 +21,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from .tools import OUT, ROOT, lilypond_exe
@@ -145,7 +146,8 @@ def take(src: Path, dest: Path, limit: int = 50_000_000) -> bool:
         data = f.read(limit + 1)
     if len(data) > limit:
         return False
-    tmp = dest.with_name(f".{dest.name}.part")
+    # own name per process and thread: two runs of the same song must not share the part file
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}-{threading.get_ident()}.part")
     tmp.write_bytes(data)
     tmp.replace(dest)
     return True

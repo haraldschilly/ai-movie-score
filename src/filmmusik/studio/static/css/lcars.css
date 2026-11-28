@@ -58,6 +58,7 @@ body, body.pal-abendrot {
   --c5: #f8d27e;   /* hellgold */
   --c6: #9ea5f2;   /* blassblau  – Hover, Auswahl */
   --c7: #fce3c4;   /* creme      – aktiv */
+  --new: var(--c6);  /* „Neuer Song“: Farbe, die sonst in keinem Block vorkommt */
   --alert: #e2453c;
   --ok: #7fd08a;
   --ink: #000;           /* Text auf Farbe */
@@ -77,6 +78,7 @@ body.pal-bruecke {
   --c5: #fff06a;
   --c6: #b9ceff;
   --c7: #fff4c2;
+  --new: var(--c5);  /* hier ist Blau schon in der Songliste, also Gelb */
   --text: #ffd28a;
   --dim: #7a6a50;
   --data: #fff06a;
@@ -191,11 +193,11 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .block.grow { flex: 1 1 auto; }
 .block .label { font-size: 14px; font-weight: 500; white-space: nowrap; }
 .block .sub { position: absolute; left: 10px; top: 7px; font-size: 12px; opacity: 0.8; }
-button.block:hover, button.pill:hover { filter: brightness(1.15); }
-button.block:active, button.pill:active { filter: brightness(0.85); }
+button.block:hover, button.pill:hover, .newsong:hover { filter: brightness(1.15); }
+button.block:active, button.pill:active, .newsong:active { filter: brightness(0.85); }
 .block.is-on, .pill.is-on, .tab.is-active { background: var(--c7) !important; }
 .block.blink, .pill.blink { animation: blink 1s steps(2, start) infinite; }
-.block[aria-disabled="true"], .pill[aria-disabled="true"] { filter: saturate(0.3) brightness(0.55); cursor: default; }
+.block[aria-disabled="true"], .pill[aria-disabled="true"], .newsong[aria-disabled="true"] { filter: saturate(0.3) brightness(0.55); cursor: default; }
 
 /* Pill: runde Enden (links/rechts/beide) */
 .pill {
@@ -317,6 +319,16 @@ button.block:active, button.pill:active { filter: brightness(0.85); }
 .song-row.busy .sec { animation: blink 0.7s steps(2, start) infinite; }
 .song-row.error .name { background: var(--alert); }
 .song-row .mark { position: absolute; }
+/* „Neuer Song“: große Pill über der Liste, eigene Farbe, damit man sie sofort findet */
+.newsong {
+  display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  height: 52px; margin-bottom: 10px; padding: 0 18px;
+  border-radius: 26px; background: var(--new); color: var(--ink);
+  text-transform: uppercase; font-size: 18px; font-weight: 500; line-height: 1;
+  transition: filter 0.12s;
+}
+.newsong .plus { font-size: 34px; line-height: 1; margin-top: -3px; }
+#btn-newchat .label { white-space: normal; text-align: right; line-height: 1.1; }
 
 /* Bühne: Titelzeile + Ansicht */
 .stage { display: flex; flex-direction: column; padding: calc(var(--r-inner) + 2px) 12px 8px; gap: 8px; container: stage / inline-size; }

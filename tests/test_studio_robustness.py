@@ -163,3 +163,51 @@ def test_lock_is_released_after_an_error(out: Path) -> None:
         with song_lock("band"):
             raise RuntimeError("LilyPond kaputt")
     assert not (out / ".band.lock").exists()
+
+
+# --- two studios / two previews of the same song at once ---------------------------------
+
+
+def test_parallel_engraves_do_not_clash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both used to share `.tmp-<name>` and wipe each other's SVG ("LilyPond-Fehler in Zeile 0")."""
+    from filmmusik.studio import engrave as engrave_mod
+    from filmmusik.tools import SONGS
+
+    monkeypatch.setattr(engrave_mod, "STUDIO", tmp_path)
+    results: list[dict] = []
+    threads = [threading.Thread(target=lambda: results.append(engrave_mod.engrave(SONGS / "band.ly")))
+               for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert [r["ok"] for r in results] == [True, True], [r["errors"] for r in results]
+    assert (tmp_path / "band" / "score.svg").exists()
+    assert not list(tmp_path.glob(".tmp-*")), "Zwischenordner bleiben liegen"
+
+
+def test_second_studio_opens_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    from filmmusik.studio import server
+
+    opened: list[str] = []
+    monkeypatch.setattr(server, "running_studio", lambda: "http://127.0.0.1:8765/")
+    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(server, "serve", lambda *a: pytest.fail("zweites Studio gestartet"))
+    monkeypatch.setattr("sys.argv", ["studio"])
+    server.main()
+    assert opened == ["http://127.0.0.1:8765/"]
+
+
+def test_stopping_keeps_the_other_studios_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from filmmusik.studio import server
+
+    info = tmp_path / "server.json"
+    monkeypatch.setattr(server, "SERVER_INFO", info)
+    info.write_text(json.dumps({"url": "http://127.0.0.1:8765/", "pid": os.getpid() + 1}), encoding="utf-8")
+    server.forget_server_info()
+    assert info.exists()
+    info.write_text(json.dumps({"url": "http://127.0.0.1:8766/", "pid": os.getpid()}), encoding="utf-8")
+    server.forget_server_info()
+    assert not info.exists()

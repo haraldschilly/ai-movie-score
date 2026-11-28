@@ -34,6 +34,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from ..check import running_studio
 from ..tools import OUT, ToolError, lilypond_exe, setup_console, soundfont
 from . import library
 from .engrave import STUDIO, read_json, song_dir
@@ -300,6 +301,13 @@ def free_port(start: int) -> int:
     raise SystemExit(f"Kein freier Port ab {start} gefunden.")
 
 
+def forget_server_info() -> None:
+    """Remove server.json, but only our own: another studio must stay findable."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if json.loads(SERVER_INFO.read_text(encoding="utf-8")).get("pid") == os.getpid():
+            SERVER_INFO.unlink()
+
+
 async def serve(port: int, open_browser: bool) -> None:
     hub = Hub(asyncio.get_running_loop())
     studio = Studio(hub)
@@ -333,7 +341,7 @@ async def serve(port: int, open_browser: bool) -> None:
             t.cancel()
         if studio.chat:
             await studio.chat.close()
-        SERVER_INFO.unlink(missing_ok=True)
+        forget_server_info()
 
 
 def main() -> None:
@@ -342,6 +350,13 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8765, help="Port (Standard 8765, sonst der nächste freie)")
     ap.add_argument("--no-browser", action="store_true", help="Browser nicht automatisch öffnen")
     a = ap.parse_args()
+    # one studio at a time: two would engrave the same songs and share one chat
+    url = running_studio()
+    if url:
+        print(f"Klangbrücke läuft schon: {url}", flush=True)
+        if not a.no_browser:
+            webbrowser.open(url)
+        return
     # uvicorn re-raises SIGTERM after its graceful shutdown; make that a normal exit
     # so the cleanup in serve() (server.json, chat process) still runs
     if hasattr(signal, "SIGTERM"):

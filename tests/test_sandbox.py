@@ -164,11 +164,15 @@ def test_planted_links_do_not_reach_the_studio(tmp_path: Path, monkeypatch: pyte
     secret.write_text("geheim", encoding="utf-8")
     monkeypatch.setattr(engrave, "STUDIO", work)
     monkeypatch.setattr(lysafe, "check_source", lambda src: None)
-    job = work / ".tmp-x"  # engrave's job folder: the only writable place in the sandbox
+    job = f"{work}/.tmp-x-*"  # engrave's job folder (random name): the only writable place in the sandbox
+    seen: list[bool] = []  # was what engrave took back a link? proves the links were really planted
+    real_take = sandbox.take
+    monkeypatch.setattr(sandbox, "take", lambda src, *a, **k: (seen.append(Path(src).is_symlink()),
+                                                              real_take(src, *a, **k))[1])
     song = tmp_path / "x.ly"
     song.write_text(
         '\\version "2.24.0"\n'
-        f'#(begin (system "ln -s {secret} {job}/x.cropped.svg; ln -s /dev/zero {job}/x.midi") (primitive-exit 0))\n',
+        f'#(begin (system "cd {job} && ln -s {secret} x.cropped.svg && ln -s /dev/zero x.midi") (primitive-exit 0))\n',
         encoding="utf-8",
     )
     try:
@@ -176,6 +180,7 @@ def test_planted_links_do_not_reach_the_studio(tmp_path: Path, monkeypatch: pyte
     finally:
         secret.unlink()
     svg = work / "x" / "score.svg"
+    assert seen == [True], seen
     assert not result["ok"]
     assert not svg.exists() or (not svg.is_symlink() and "geheim" not in svg.read_text(errors="replace"))
 

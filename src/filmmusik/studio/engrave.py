@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -49,7 +51,7 @@ def read_json(path: Path) -> dict | None:
 
 
 def write_json(path: Path, data: dict) -> None:
-    tmp = path.with_name(path.name + ".part")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.part")  # parallel runs: own file
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
 
@@ -80,9 +82,6 @@ def engrave(song: Path) -> dict:
     """Blocking; call it from a worker thread."""
     name = song.stem
     dest = song_dir(name)
-    tmp = STUDIO / f".tmp-{name}"
-    sandbox.clear(tmp)
-    tmp.mkdir(parents=True)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
     source = song.read_text(encoding="utf-8", errors="replace")
@@ -90,7 +89,6 @@ def engrave(song: Path) -> dict:
         lysafe.check_source(source)
     except lysafe.UnsafeLy as e:
         # never hand this file to LilyPond; keep the last good score
-        sandbox.clear(tmp)
         dest.mkdir(parents=True, exist_ok=True)
         result = {
             "name": name, "ok": False, "version": PREVIEW_VERSION,
@@ -100,6 +98,18 @@ def engrave(song: Path) -> dict:
         }
         write_json(dest / "engrave.json", result)
         return result
+    # a fresh folder per run: two runs of the same song (e.g. two studios open) must not
+    # clear each other's files, which looked like "LilyPond-Fehler in Zeile 0"
+    STUDIO.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{name}-", dir=STUDIO))
+    try:
+        return _engrave_in(song, source, name, dest, tmp, source_mtime, t0)
+    finally:
+        sandbox.clear(tmp)
+
+
+def _engrave_in(song: Path, source: str, name: str, dest: Path, tmp: Path,
+                source_mtime: float, t0: float) -> dict:
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
     # LilyPond gets exactly the checked bytes (a copy in the job folder, not the song file that
     # may have changed since) and runs in the sandbox where there is one (Linux, sandbox.py)
@@ -136,7 +146,6 @@ def engrave(song: Path) -> dict:
                 (dest / f).unlink(missing_ok=True)
             warnings.append({"file": song.name, "line": 0, "col": 0,
                              "message": "Keine MIDI-Datei erzeugt. Fehlt `\\score { … \\midi { } }`?"})
-    sandbox.clear(tmp)
 
     result = {
         "name": name,
