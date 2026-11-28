@@ -216,3 +216,13 @@ def test_tool_input_is_short_and_relative() -> None:
     text = tool_input("Edit", {"file_path": str(ROOT / "songs/band.ly"), "old_string": "4 = 96\n", "new_string": "4 = 112"})
     assert text == "songs/band.ly: 4 = 96 → 4 = 112"
     assert tool_input(S + "save_take", {"song": "band", "message": "x"}) == "save_take(song=band, message=x)"
+
+
+def test_hint_names_the_tools_as_claude_must_call_them() -> None:
+    """Browser test after #12: the hint said `render_song`, Claude called that and got
+    "No such tool"; the SDK names them mcp__studio__…"""
+    from filmmusik.studio import actions
+    from filmmusik.studio.chat import STUDIO_HINWEIS
+
+    for name in actions.ACTIONS:
+        assert f"`{S}{name}`" in STUDIO_HINWEIS
