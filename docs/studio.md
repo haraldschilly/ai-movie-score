@@ -164,29 +164,41 @@ Claude-Code-Systemprompt und lädt `CLAUDE.md` → `AGENTS.md`, verhält sich al
 Dazu kommt ein Studio-Hinweis (kein `--open`, kurze Antworten, Kontextzeile `[Studio: …]` mit
 Song, angeklickter Note und Mischpult).
 
-Erlaubt ist nur:
+**Keine Shell.** Claude bekommt im Studio kein Bash. Erlaubt sind nur:
 
 - Lesen und Suchen im Repo (Read, Glob, Grep; Pfade außerhalb werden abgelehnt),
 - Schreiben von `songs/<name>.ly` (Write, Edit; klein, ohne Umlaute und Leerzeichen),
-- `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m …`,
-  `git log|status|diff|show …`, auch mit `&&` verkettet und mit `cd` in den Repo-Ordner.
+- die **Studio-Werkzeuge** aus `actions.py`, als Werkzeuge eines eigenen MCP-Servers im selben
+  Prozess (`create_sdk_mcp_server`, Name `studio`):
 
-Pipes, Umleitungen, `;`, `#`, `$(…)`, Backticks und Hintergrund-`&` werden außerhalb von
-Anführungszeichen abgelehnt, ebenso `*`, `?`, `[` außer bei `uv run render` und `git add`. Den Befehl
-zerlegt das Studio selbst genau wie bash (nicht mit `shlex`, das `#` anders liest als bash). Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch,
-wenn eine Einstellung etwas automatisch erlauben würde), `can_use_tool` erlaubt nur Geprüftes.
+| Werkzeug | macht | Parameter |
+|---|---|---|
+| `render_song` | `uv run render <song>` (MP3 + PDF) | `song`, optional `lufs` (−30 … −6) |
+| `save_take` | `git add` + `git commit` nur dieser Datei | `song`, `message` |
+| `song_history` | `git log` eines Songs oder von `songs/` | optional `song`, `count` (1–50) |
+| `song_diff` | `git diff` eines Songs, ungesichert oder gegen eine Version | `song`, optional `revision` |
+| `old_song_version` | `git show <revision>:songs/<song>.ly` | `song`, `revision` |
+| `check_setup` | `uv run check --no-download` | – |
+
+Jedes Werkzeug startet genau ein Programm mit einer Argumentliste, die `actions.py` selbst baut
+(`subprocess.run([...])`, kein `bash -c`). Es gibt also keinen Befehlstext mehr, den man wie bash
+lesen müsste: Pipes, `;`, `#`, `$(…)`, Platzhalter oder Zeilenumbrüche in einer Commit-Nachricht
+sind einfach Text. Geprüft werden nur die Parameter: `song` muss ein vorhandener Song in `songs/`
+sein, `revision` ist `HEAD`, `HEAD~2`, `HEAD^` oder eine Commit-Nummer (nie etwas, das git als Option
+liest), `save_take` committet mit `-- songs/<song>.ly` nur diese Datei, auch wenn anderes vorgemerkt ist.
+Vorher gab es eine Positivliste für Shell-Befehle; die musste bash nachahmen, und jede Abweichung
+war eine Lücke (zuletzt `#` als Kommentar, siehe #11). Deshalb ist die Shell ganz weg.
+
+Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch, wenn eine Einstellung etwas
+automatisch erlauben würde), `can_use_tool` erlaubt nur Geprüftes. `strict_mcp_config` sorgt dafür,
+dass nur der Studio-Server geladen wird, keine MCP-Server aus Einstellungsdateien.
 Rückfragen an das Kind gibt es nicht. Abgelehntes erscheint als gedämpfter Chip „gesperrt“ (für das
 Kind kein Fehler: Claude nimmt dann den erlaubten Weg). Der Grund nennt Claude genau diesen Weg
-(z. B. „Songs änderst du mit Edit“ bei `python3`/`sed`, „keine Pipes“ bei `| tail`). Eingabe und
-Grund stehen im Verlauf und in der Technik-Ansicht. Bei Write/Edit prüft `lysafe` die ganze Datei,
-wie sie danach aussähe, nicht nur den eingefügten Ausschnitt (`Sekunden"` allein sähe aus wie ein
-Text ohne Anfang). Commit-Nachrichten dürfen mehrzeilig sein (Zeilenumbruch nur in Anführungszeichen).
+(z. B. bei Bash die Liste der Studio-Werkzeuge). Eingabe und Grund stehen im Verlauf und in der
+Technik-Ansicht. Bei Write/Edit prüft `lysafe` die ganze Datei, wie sie danach aussähe, nicht nur den
+eingefügten Ausschnitt (`Sekunden"` allein sähe aus wie ein Text ohne Anfang); steht der zu
+ersetzende Text nicht wörtlich in der Datei, wird das Edit abgelehnt.
 Web, Subagenten und Notebooks sind ganz abgeschaltet, ein Gespräch hat höchstens 40 Schritte.
-Bei `uv run render` sind nur Song-Namen, `songs/<name>.ly`, Muster ohne Ordner, `--open` und
-`--lufs` erlaubt (also kein `--soundfont`, auch nicht abgekürzt; `render` nimmt ohnehin keine
-abgekürzten Optionen mehr an). Bei `uv run check` nur `--no-download`, bei `git commit` nur
-`-m`/`-q`. Bei `git log|status|diff|show` gilt eine Positivliste harmloser Optionen; damit sind
-`--no-index` (liest beliebige Dateien), `--output`, `--ext-diff` und `--textconv` ausgeschlossen.
 Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch nicht in `{…,…}`.
 
 **Songs sind Programme.** In einer `.ly`-Datei startet `#(…)` oder `$…` Scheme-Code, und der kann
@@ -212,8 +224,8 @@ lässt jede Angriffsprobe zusätzlich durch das echte LilyPond laufen: was dort 
 woanders hinschreibt, muss die Prüfung ablehnen. Die Vorschau zeigt den Grund wie einen LilyPond-Fehler mit
 Zeile; Write/Edit im Chat lehnen solchen Inhalt schon vorher ab. Braucht ein Song wirklich
 Scheme-Code, rendert ihn ein Erwachsener von Hand mit LilyPond.
-Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`), `lysafe.py` und `server.py`
-(`LocalOnly`). Die Tests dazu: `tests/test_chat_policy.py`, `tests/test_lysafe.py`,
+Die Regeln stehen in `chat.py` (`check_tool`), `actions.py` (`problem`), `lysafe.py` und `server.py`
+(`LocalOnly`). Die Tests dazu: `tests/test_chat_policy.py`, `tests/test_studio_actions.py`, `tests/test_lysafe.py`,
 `tests/test_server_local_only.py`; `uv run pytest` lässt alles laufen. Wer eine Regel lockert,
 ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Variante.
 

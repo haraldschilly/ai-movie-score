@@ -1,0 +1,99 @@
+"""The studio tools (actions.py) do exactly one thing each, with no shell in between."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from filmmusik.studio import actions
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    songs = tmp_path / "songs"
+    songs.mkdir()
+    (songs / "band.ly").write_text("{ c'1 }\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("geheim\n", encoding="utf-8")
+    git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.org"]
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "add", "."], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "start"], cwd=tmp_path, check=True)
+    monkeypatch.setattr(actions, "ROOT", tmp_path)
+    monkeypatch.setattr(actions, "SONGS", songs)
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "T")
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@example.org")
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "T")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "t@example.org")
+    return tmp_path
+
+
+def _log(repo: Path) -> list[str]:
+    out = subprocess.run(["git", "log", "--format=%s", "--name-only"], cwd=repo, capture_output=True, text=True)
+    return out.stdout.split()
+
+
+def test_save_take_commits_only_the_song(repo: Path) -> None:
+    (repo / "songs" / "band.ly").write_text("{ d'1 }\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text("geändert\n", encoding="utf-8")
+    subprocess.run(["git", "add", "AGENTS.md"], cwd=repo, check=True)  # an adult's staged work
+    ok, text = actions.run("save_take", {"song": "band", "message": "--amend; $(rm -rf /) #x"})
+    assert ok, text
+    last = subprocess.run(["git", "show", "--name-only", "--format=%s", "HEAD"], cwd=repo,
+                          capture_output=True, text=True).stdout.split("\n")
+    assert last[0] == "--amend; $(rm -rf /) #x"          # the message is just text
+    assert "songs/band.ly" in last and "AGENTS.md" not in last
+    assert "AGENTS.md" in subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=repo,
+                                         capture_output=True, text=True).stdout  # still staged, untouched
+
+
+def test_save_take_without_changes(repo: Path) -> None:
+    ok, text = actions.run("save_take", {"song": "band", "message": "nichts"})
+    assert ok and "Nichts Neues" in text
+
+
+def test_history_diff_and_old_version(repo: Path) -> None:
+    (repo / "songs" / "band.ly").write_text("{ e'1 }\n", encoding="utf-8")
+    assert actions.run("save_take", {"song": "band", "message": "band: e"})[0]
+    ok, hist = actions.run("song_history", {"song": "band"})
+    assert ok and "band: e" in hist and "start" in hist
+    ok, old = actions.run("old_song_version", {"song": "band", "revision": "HEAD~1"})
+    assert ok and old.strip() == "{ c'1 }"
+    (repo / "songs" / "band.ly").write_text("{ f'1 }\n", encoding="utf-8")
+    ok, diff = actions.run("song_diff", {"song": "band"})
+    assert ok and "+{ f'1 }" in diff
+    ok, diff = actions.run("song_diff", {"song": "band", "revision": "HEAD~1"})
+    assert ok and "-{ c'1 }" in diff
+
+
+@pytest.mark.parametrize(
+    ("action", "args"),
+    [
+        ("old_song_version", {"song": "band", "revision": "HEAD:AGENTS.md"}),
+        ("old_song_version", {"song": "../AGENTS", "revision": "HEAD"}),
+        ("song_diff", {"song": "band", "revision": "--output=x"}),
+        ("render_song", {"song": "AGENTS"}),
+    ],
+)
+def test_nothing_outside_songs(repo: Path, action: str, args: dict) -> None:
+    ok, text = actions.run(action, args)
+    assert not ok and "geheim" not in text
+
+
+def test_render_runs_render_without_a_shell(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    monkeypatch.setattr(actions, "_run", lambda argv, timeout=300: (calls.append(argv), (0, "fertig"))[1])
+    assert actions.run("render_song", {"song": "band", "lufs": -18}) == (True, "fertig")
+    assert calls == [[sys.executable, "-m", "filmmusik.render", "band", "--lufs", "-18"]]
+
+
+def test_without_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "songs").mkdir()
+    (tmp_path / "songs" / "band.ly").write_text("{ c'1 }", encoding="utf-8")
+    monkeypatch.setattr(actions, "ROOT", tmp_path)
+    monkeypatch.setattr(actions, "SONGS", tmp_path / "songs")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    ok, text = actions.run("save_take", {"song": "band", "message": "x"})
+    assert ok and "keinen Git-Verlauf" in text
