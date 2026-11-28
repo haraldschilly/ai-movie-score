@@ -4,6 +4,12 @@ Kurze Filmmusik (ca. 10–60 Sekunden) für eigene Filme: Du beschreibst Claude 
 Szene, Claude schreibt die Noten, und daraus entstehen **Notenblatt (PDF)** und
 **fertige MP3** für den Video-Editor. Läuft auf **Windows, macOS und Linux**.
 
+[![Das Studio „Klangbrücke“: links die Songliste, in der Mitte Partitur mit Abspielkopf und der passende Code, rechts der Chat mit Claude, unten Transport und Mischpult](docs/studio.jpg)](docs/studio.jpg)
+
+*Das Studio „Klangbrücke“ im Browser: Ein Klick auf eine Note im Fagott zeigt die Codezeile,
+Claude erklärt im Chat, warum die Stelle so frech klingt, und der Abspielkopf läuft beim
+Anhören durch die Noten.*
+
 ```
 songs/abenteuer.ly  ──LilyPond──▶  output/abenteuer.pdf   (Noten zum Anschauen)
                     └────────────▶  MIDI ──FluidSynth + SoundFont──▶ WAV
@@ -29,16 +35,15 @@ jeweils mit dem Prompt, aus dem sie entstanden sind (`.txt`).
 
 ## Das Studio „Klangbrücke“
 
-![Klangbrücke](docs/studio.jpg)
-
 Eine Studio-Oberfläche im Browser, im Look eines Raumschiff-Computers: Partitur, Code, Spuren,
 Mischpult und Player zeigen live, was gerade entsteht, und rechts kann man direkt mit Claude
 schreiben. Starten per Doppelklick auf **`Studio starten`** (`.cmd` für Windows, `.command` für
 macOS, `studio-starten.sh` für Linux) oder mit `uv run studio`.
 
 - Klick auf eine Note in der Partitur zeigt die passende Zeile im Code (und umgekehrt).
-- LIVE spielt die Noten sofort ab, mit Mischpult (leiser, stumm, solo, links/rechts).
-  MP3 spielt die fertige Datei für den Film.
+- LIVE spielt die Noten sofort ab, ein Abspielkopf läuft durch die Partitur, mit Mischpult
+  (leiser, stumm, solo, links/rechts). MP3 spielt die fertige Datei für den Film.
+- „MP3 herunterladen“ holt die fertige Musik für das Videoprogramm.
 - Claude-Chat mit Kindersicherung: Claude darf dort nur Songs schreiben und rendern.
 
 Mehr dazu: [docs/studio.md](docs/studio.md).

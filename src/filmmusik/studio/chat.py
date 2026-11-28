@@ -20,9 +20,9 @@ import asyncio
 import contextlib
 import os
 import re
-import shlex
 import time
 from pathlib import Path
+from collections.abc import Container
 from typing import Any
 
 from claude_agent_sdk import (
@@ -58,16 +58,22 @@ Das Kind sitzt vor dem Studio (Browser-Oberfläche) und schreibt dir im Chatfens
 Das Studio zeigt alles live: Sobald du eine `songs/<name>.ly` speicherst, setzt es die
 Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Deshalb:
 
+- **Jede Nachricht auf Deutsch**, auch kurze Zwischenbemerkungen („Ich ändere jetzt das Tempo.“).
 - `uv run check` hat das Studio schon erledigt (Systemstatus unten). Nur bei Problemen erneut.
-- Nach dem Schreiben oder Ändern: `uv run render <name>` **ohne** `--open` für die fertige MP3.
-- Statt „öffne den Ordner“ sag z. B. „Schau ins Studio, da siehst und hörst du es schon.“
-  Den Ordner der MP3 nennst du trotzdem kurz (für das Videoprogramm).
+- Songs liest du mit Read und änderst sie mit Edit (oder Write für einen neuen Song). Kein
+  Python, sed, cat oder andere Programme.
+- Danach: `uv run render <name>` **ohne** `--open` und ohne Zusätze wie `2>&1` oder `| tail`,
+  dann committen. Beispiel für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann
+  `uv run render <name> && git add songs/<name>.ly && git commit -m "<name>: schneller"`.
+- Die fertige MP3 holt sich das Kind im Studio mit dem Knopf „MP3 herunterladen“ oben bei der
+  Partitur. Sag das statt eines Ordnerpfads (den nennst du nur, wenn das Kind danach fragt).
+  Statt „öffne den Ordner“ sag z. B. „Schau ins Studio, da siehst und hörst du es schon.“
 - Jede Nachricht beginnt mit einer Zeile [Studio: …]. Sie sagt dir, welcher Song gerade offen
   ist und worauf das Kind geklickt hat (Takt, Instrument, Zeile). Nutze das.
 - Erlaubt sind nur: Dateien im Repo lesen, `songs/*.ly` schreiben, und diese Befehle:
   `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m "…"`,
-  `git log|status|diff|show …` (mit `&&` verkettbar). Alles andere wird abgelehnt; versuch es
-  dann nicht anders, sondern sag dem Kind kurz, dass das hier nicht geht.
+  `git log|status|diff|show …` (mit `&&` verkettbar). Wird etwas abgelehnt, steht im Grund,
+  was stattdessen geht; probier es nicht auf anderem Weg.
 - Antworte kurz (3–6 Sätze), ohne Überschriften, Tabellen oder Code-Blöcke. **Fett** ist ok.
 """.strip()
 
@@ -158,10 +164,36 @@ def _pattern_ok(pattern: Any) -> bool:
     return True
 
 
+def _edited_text(name: str, data: dict[str, Any], path: Path) -> str | None:
+    """The whole file as it would be after this Write/Edit/MultiEdit, or None if unknown.
+
+    The check needs the whole file: a fragment like `Sekunden"` (end of a title) looks like
+    an unclosed string on its own, and fragments could also be combined into code."""
+    if name == "Write":
+        return str(data.get("content") or "")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    edits = [data] if name == "Edit" else [e for e in data.get("edits") or [] if isinstance(e, dict)]
+    for e in edits:
+        old, new = str(e.get("old_string") or ""), str(e.get("new_string") or "")
+        if not old or old not in text:
+            return None  # the tool itself will fail; check what we can
+        text = text.replace(old, new) if e.get("replace_all") else text.replace(old, new, 1)
+    return text
+
+
 def _ly_content_problem(name: str, data: dict[str, Any]) -> str | None:
     """Early feedback for Claude; render/engrave check the whole file again anyway."""
-    if name == "Write":
-        texts = [data.get("content")]
+    path = _song_file(data.get("file_path"))
+    whole = _edited_text(name, data, path) if path else None
+    if whole is None and name != "Write" and path and path.exists():
+        # the fragment alone proves nothing (it may close a string the file opened)
+        return ("Der zu ersetzende Text steht so nicht in der Datei. Lies die Datei neu (Read) und "
+                "nimm den Text genau so, wie er dort steht.")
+    if whole is not None:
+        texts = [whole]
     elif name == "Edit":
         texts = [data.get("new_string")]
     else:
@@ -170,7 +202,8 @@ def _ly_content_problem(name: str, data: dict[str, Any]) -> str | None:
         try:
             lysafe.check_source(str(text or ""))
         except lysafe.UnsafeLy as e:
-            return (f"Das ist in Songs aus Sicherheitsgründen nicht erlaubt ({e.what}). "
+            where = f"Zeile {e.line}: " if whole is not None else ""
+            return (f"Das ist in Songs aus Sicherheitsgründen nicht erlaubt ({where}{e.what}). "
                     "Schreib die Musik ohne das, und versuch es nicht auf anderem Weg.")
     return None
 
@@ -185,7 +218,7 @@ def _shell_safe(cmd: str) -> bool:
     i = 0
     while i < len(cmd):
         c = cmd[i]
-        if c in "\n\r":
+        if c in "\n\r" and quote is None:  # inside quotes a newline is just text
             return False
         if quote == "'":
             if c == "'":
@@ -201,24 +234,79 @@ def _shell_safe(cmd: str) -> bool:
             if cmd[i : i + 2] != "&&":
                 return False
             i += 1
-        elif c in ";|<>`$\\(){}~":
+        elif c in ";|<>`$\\(){}~#":  # # starts a bash comment: what follows would go unchecked
             return False
         i += 1
     return quote is None
 
 
-def _part_ok(argv: list[str]) -> bool:
-    if argv[:1] == ["cd"] and len(argv) == 2:
-        return _inside(argv[1], ROOT) is not None
+_GLOB = set("*?[")
+
+
+def _words(cmd: str) -> list[list[tuple[str, bool]]]:
+    """Split a command that passed _shell_safe into commands (at &&) of (word, unquoted glob?).
+
+    Our own splitter instead of shlex: shlex has other ideas about comments and quotes than
+    bash, and every difference is a way around the check. After _shell_safe only plain words,
+    '…', "…" (without $ ` \\), whitespace and && are left, which this reads exactly like bash."""
+    parts: list[list[tuple[str, bool]]] = [[]]
+    word: str | None = None
+    glob = False
+    quote = None
+
+    def end() -> None:
+        nonlocal word, glob
+        if word is not None:
+            parts[-1].append((word, glob))
+        word, glob = None, False
+
+    i = 0
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            if c == quote:
+                quote = None
+            else:
+                word += c
+        elif c in "'\"":
+            quote = c
+            word = word or ""
+        elif c in " \t":
+            end()
+        elif c == "&":  # _shell_safe let only && through
+            end()
+            parts.append([])
+            i += 1
+        else:
+            word = (word or "") + c
+            glob = glob or c in _GLOB
+        i += 1
+    end()
+    return parts
+
+
+ALLOWED_COMMANDS = ("uv run render …, uv run check, git add songs/<name>.ly, git commit -m \"…\", "
+                    "git log/status/diff/show (mit && verkettbar)")
+# programs Claude tends to reach for; the reason then says what to use instead
+_FILE_TOOLS = {"python", "python3", "sed", "awk", "cat", "head", "tail", "echo", "printf", "ls", "find",
+               "grep", "rg", "perl", "tee", "cp", "mv", "rm", "touch", "mkdir"}
+
+
+def _part_problem(argv: list[str]) -> str | None:
+    """None if this one command (between &&) is allowed, else why not, for Claude."""
+    if argv[:1] == ["cd"]:
+        return None if len(argv) == 2 and _inside(argv[1], ROOT) else "cd nur in einen Ordner im Repo."
     if argv[:3] == ["uv", "run", "render"]:
-        return _render_args_ok(argv[3:])
+        return None if _render_args_ok(argv[3:]) else (
+            "uv run render nimmt hier nur Songs (band, songs/band.ly, songs/*.ly), --open und --lufs ZAHL.")
     if argv[:3] == ["uv", "run", "check"]:
-        return all(a == "--no-download" for a in argv[3:])
+        return None if all(a == "--no-download" for a in argv[3:]) else "uv run check nur ohne Optionen."
     if argv[:2] == ["git", "add"]:
         files = [a for a in argv[2:] if a != "--"]
-        return bool(files) and all(
+        ok = bool(files) and all(
             _song_file(a) or (a.endswith(".ly") and "*" in a and _inside(a.replace("*", "x"), SONGS)) for a in files
         )
+        return None if ok else "git add nur für Songs: git add songs/<name>.ly"
     if argv[:2] == ["git", "commit"]:
         rest = argv[2:]
         ok_flags = {"-m", "-q", "--quiet"}
@@ -230,31 +318,47 @@ def _part_ok(argv: list[str]) -> bool:
                 i += 2
                 continue
             if rest[i] not in ok_flags:
-                return False
+                return f"git commit nur mit -m \"Nachricht\" (nicht {rest[i][:20]})."
             i += 1
-        return has_msg
+        return None if has_msg else "git commit braucht -m \"Nachricht\"."
     if argv[:2] in (["git", "log"], ["git", "status"], ["git", "diff"], ["git", "show"]):
-        return all(_GIT_READ_FLAG.match(a) if a.startswith("-") else _git_arg_ok(a) for a in argv[2:])
-    return False
+        ok = all(_GIT_READ_FLAG.match(a) if a.startswith("-") else _git_arg_ok(a) for a in argv[2:])
+        return None if ok else (f"git {argv[1]} nur mit Dateien und Versionen im Repo und einfachen Optionen "
+                                "(--oneline, --stat, -n 5 …).")
+    prog = Path(argv[0]).name
+    if prog in _FILE_TOOLS or (argv[:2] == ["uv", "run"] and len(argv) > 2 and argv[2] in _FILE_TOOLS):
+        return (f"„{prog}“ geht im Studio nicht. Songs liest du mit Read und änderst sie mit Edit "
+                f"(neue mit Write). Erlaubte Befehle: {ALLOWED_COMMANDS}.")
+    return f"„{' '.join(argv[:3])[:40]}“ ist im Studio nicht erlaubt. Erlaubt: {ALLOWED_COMMANDS}."
+
+
+def bash_problem(command: str) -> str | None:
+    """None if the command may run, else the reason (specific, so Claude knows the allowed way)."""
+    command = command.strip()
+    if not command:
+        return "Leerer Befehl."
+    for seg in re.split(r"&&|;|\n", command):  # python3 - <<EOF …: say what to use instead
+        words = seg.split()
+        if words and Path(words[0]).name in _FILE_TOOLS:
+            return _part_problem(words)
+    if not _shell_safe(command):
+        return ("Im Studio gehen keine Pipes (|), Umleitungen (>, 2>&1), ;, # oder $(…). Befehle nur mit && "
+                f"verketten. Erlaubt: {ALLOWED_COMMANDS}.")
+    for words in _words(command):
+        if not words:
+            return "Zwischen && fehlt ein Befehl."
+        argv = [w for w, _ in words]
+        problem = _part_problem(argv)
+        if problem:
+            return problem
+        # bash would expand * ? [ to file names; only song patterns may do that
+        if any(g for _, g in words) and argv[:3] != ["uv", "run", "render"] and argv[:2] != ["git", "add"]:
+            return "Platzhalter wie * gehen nur bei uv run render und git add (in Texten: in Anführungszeichen)."
+    return None
 
 
 def bash_allowed(command: str) -> bool:
-    command = command.strip()
-    if not command or not _shell_safe(command):
-        return False
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars="&")
-        lex.whitespace_split = True
-        tokens = list(lex)
-    except ValueError:
-        return False
-    parts: list[list[str]] = [[]]
-    for tok in tokens:
-        if tok == "&&":
-            parts.append([])
-        else:
-            parts[-1].append(tok)
-    return all(argv and _part_ok(argv) for argv in parts)
+    return bash_problem(command) is None
 
 
 DENY_MARK = "[Studio-Sperre]"
@@ -266,7 +370,7 @@ def check_tool(name: str, data: dict[str, Any]) -> str | None:
     return None if reason is None else f"{DENY_MARK} {reason}"
 
 
-def chip_status(tool_use_id: str, is_error: bool | None, text: str, blocked: set[str]) -> str:
+def chip_status(tool_use_id: str, is_error: bool | None, text: str, blocked: Container[str]) -> str:
     """Status of a tool chip: blocked only if *our* check refused it, never because the
     output happens to contain words like "nicht erlaubt" (docs/studio.md does)."""
     if tool_use_id in blocked or (is_error and DENY_MARK in text):
@@ -287,10 +391,8 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
             return "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
         return _ly_content_problem(name, data)
     if name == "Bash":
-        return None if bash_allowed(str(data.get("command", ""))) else (
-            "Dieser Befehl ist im Studio nicht erlaubt. Erlaubt: uv run render …, uv run check …, "
-            "git add songs/…, git commit -m …, git log/status/diff/show (mit && verkettbar)."
-        )
+        problem = bash_problem(str(data.get("command", "")))
+        return None if problem is None else f"Dieser Befehl ist im Studio nicht erlaubt. {problem}"
     return f"Das Werkzeug {name} ist im Studio nicht verfügbar."
 
 
@@ -311,17 +413,53 @@ def tool_chip(name: str, data: dict[str, Any]) -> dict[str, str]:
         return {"label": "Sucht", "detail": str(data.get("pattern", ""))[:40], "kind": "read"}
     if name == "Bash":
         cmd = str(data.get("command", ""))
-        if "uv run render" in cmd:
-            m = re.search(r"uv run render\s+([A-Za-z0-9_-]+)", cmd)
-            return {"label": "Master erstellen", "detail": m.group(1).upper() if m else "", "kind": "render"}
-        if "git commit" in cmd:
-            return {"label": "Take sichern", "detail": "", "kind": "save"}
-        if "uv run check" in cmd:
-            return {"label": "Systemcheck", "detail": "", "kind": "read"}
-        if cmd.strip().startswith("git"):
-            return {"label": "Logbuch lesen", "detail": "", "kind": "read"}
-        return {"label": "Befehl", "detail": cmd[:40], "kind": "run"}
+        labels, kind, detail = [], "read", ""
+        for part in re.split(r"&&", cmd):
+            part = part.strip()
+            if part.startswith("uv run render"):
+                m = re.search(r"uv run render\s+(?:songs/)?([A-Za-z0-9_-]+)", part)
+                detail = detail or (m.group(1).upper() if m else "")
+                labels.append("Master erstellen")
+                kind = "render"
+            elif part.startswith("git commit"):
+                labels.append("Take sichern")
+                kind = "render" if kind == "render" else "save"
+            elif part.startswith("uv run check"):
+                labels.append("Systemcheck")
+            elif part.startswith("git add") or part.startswith("cd "):
+                continue
+            elif part.startswith("git"):
+                labels.append("Logbuch lesen")
+            else:
+                labels.append("Befehl")
+                detail = detail or part[:40]
+                kind = "run"
+        labels = list(dict.fromkeys(labels)) or ["Befehl"]
+        return {"label": " + ".join(labels), "detail": detail, "kind": kind}
     return {"label": name, "detail": "", "kind": "run"}
+
+
+def tool_input(name: str, data: dict[str, Any]) -> str:
+    """A short, readable version of the tool input (history and Technik view)."""
+    def rel_path(p: Any) -> str:
+        try:
+            return str(Path(str(p)).resolve().relative_to(ROOT.resolve()))
+        except (ValueError, OSError):
+            return str(p)
+
+    if name == "Bash":
+        text = str(data.get("command", ""))
+    elif name == "Edit":
+        text = f"{rel_path(data.get('file_path'))}: {data.get('old_string', '')!s} → {data.get('new_string', '')!s}"
+    elif name == "MultiEdit":
+        text = f"{rel_path(data.get('file_path'))}: {len(data.get('edits') or [])} Änderungen"
+    elif name == "Write":
+        text = f"{rel_path(data.get('file_path'))} ({len(str(data.get('content') or ''))} Zeichen)"
+    elif name == "Read":
+        text = rel_path(data.get("file_path"))
+    else:
+        text = " ".join(f"{k}={v}" for k, v in data.items() if isinstance(v, (str, int)))
+    return " ".join(text.split())[:300]
 
 
 # --- Gespräch ------------------------------------------------------------------------
@@ -335,6 +473,7 @@ DEFAULT_MODEL = "opus"
 def model() -> str:
     return os.environ.get("STUDIO_MODEL") or DEFAULT_MODEL
 
+
 class Chat:
     def __init__(self, studio: Any) -> None:
         self.studio = studio
@@ -347,7 +486,7 @@ class Chat:
         self.busy = False
         self.offline_reason: str | None = None
         self.last_cost: float | None = None
-        self.blocked_ids: set[str] = set()  # tool_use_ids our check refused
+        self.blocked_ids: dict[str, str] = {}  # tool_use_id -> reason, for calls our check refused
 
     # -- state ------------------------------------------------------------------------
     def state(self) -> dict[str, Any]:
@@ -383,7 +522,7 @@ class Chat:
             if reason is None:
                 return {}
             if tool_use_id:
-                self.blocked_ids.add(tool_use_id)
+                self.blocked_ids[tool_use_id] = reason
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
@@ -471,7 +610,8 @@ class Chat:
                             self.hub.publish({"type": "chat_message", "entry": entry, "replaces_stream": streaming})
                             streaming = False
                         elif isinstance(block, ToolUseBlock):
-                            chip = {"role": "tool", "tool_id": block.id, "status": "run", **tool_chip(block.name, block.input)}
+                            chip = {"role": "tool", "tool_id": block.id, "status": "run", "tool": block.name,
+                                    "input": tool_input(block.name, block.input), **tool_chip(block.name, block.input)}
                             chips[block.id] = self._add(chip)
                             self.hub.publish({"type": "chat_tool", "entry": chips[block.id]})
                             streaming = False
@@ -481,7 +621,11 @@ class Chat:
                             chip = chips[block.tool_use_id]
                             text = block.content if isinstance(block.content, str) else str(block.content or "")
                             chip["status"] = chip_status(block.tool_use_id, block.is_error, text, self.blocked_ids)
-                            self.blocked_ids.discard(block.tool_use_id)
+                            reason = self.blocked_ids.pop(block.tool_use_id, None)
+                            if chip["status"] == "blocked":
+                                chip["reason"] = (reason or text).replace(DENY_MARK, "").strip()[:400]
+                            elif chip["status"] == "error":
+                                chip["reason"] = text.strip()[-400:]
                             self._save()
                             self.hub.publish({"type": "chat_tool", "entry": chip})
                 elif isinstance(msg, SystemMessage):

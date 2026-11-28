@@ -24,14 +24,28 @@ Dann einmal im Terminal `chmod +x "Studio starten.command"` oder per Rechtsklick
 |---|---|
 | Kopfreihe | Ansichten PARTITUR / SPUREN / CODE, BPM, Takte, Sekunden, Systemstatus-LEDs, Klanganalyse (Spektrum) |
 | Links | Songliste (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert |
-| Mitte | Partitur (Klick auf eine Note → Codezeile), Code-Editor, Spuren (Pianoroll + MP3-Wellenform) |
+| Mitte | Partitur (Klick auf eine Note → Codezeile, Abspielkopf beim Abspielen), Code-Editor, Spuren (Pianoroll + MP3-Wellenform); oben „Master erstellen“ und „MP3 herunterladen“ |
 | Unten links | Transport-Rad: Play/Pause, Anfang, schneller/langsamer anhören, Schleife, Stopp, LIVE/MP3 |
-| Unten Mitte | Mischpult: Pegel 1–6, Fader, Panorama, Stumm, Solo; „An Claude“ übernimmt die Mischung in die Noten |
+| Unten Mitte | Mischpult: Pegel 1–6, Fader, Panorama, Stumm, Solo; „An Claude“ übernimmt die Mischung in die Noten. Mit „Technik“ an steht hier stattdessen das Protokoll |
 | Rechts | Kommunikation mit Claude: Verlauf, Status-Chips, Schnell-Knöpfe, Bezug (angeklickte Note) |
 | Fußzeile | Ticker: gespielte Noten (Takt · Instrument · Ton · Stärke) bzw. Render-Protokoll |
 
-Linker Arm: **Folgen** (springt zum Song, an dem gerade gearbeitet wird), **Palette** (Abendrot /
-Brücke), **Töne** (Klick-Piepser), **Technik** (Details für Erwachsene: Fehlertexte, Kosten).
+Linker Arm: **Folgen** (springt zum Song, an dem gerade gearbeitet wird; beim Start der zuletzt
+geänderte Song, ohne Folgen der zuletzt gewählte), **Palette** (Abendrot / Brücke), **Töne**
+(Klick-Piepser), **Technik**: ersetzt das Mischpult durch eine Ansicht mit vier Reitern: *Noten*
+(LilyPond-Protokoll, Warnungen), *Master* (MP3, Protokoll des letzten Masters), *System*
+(Programme und Pfade) und *Claude* (Modell, Dauer, Schritte und API-Preis der letzten Runde, jeder
+gesperrte oder fehlgeschlagene Aufruf mit Eingabe und Grund). Fehlertexte und Kosten erscheinen dann
+auch im Chat.
+
+Rechter Arm: **Chat** klappt das Gespräch ein und aus (unter 1200 px Breite beim ersten Start
+eingeklappt; neue Antworten lassen den Knopf blinken, „Claude fragen“ und „An Claude“ klappen es auf),
+**Neu**, **Stopp**.
+
+Fenstergröße: gedacht für Vollbild ab 1366 × 768, auch große Bildschirme (ab 2200 px Breite wachsen
+Songliste, Chat und Schrift mit). Unter ca. 1500 px werden Spalten schmaler,
+„Code daneben“ gibt es nur, wenn die Bühne breit genug ist (sonst Code über den Knopf oben),
+unter 900 × 560 px bittet das Studio um ein größeres Fenster.
 
 Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Enter = Senden.
 
@@ -41,7 +55,15 @@ Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Ent
   und demselben GeneralUser-GS-SoundFont wie das echte Rendern. Nur hier wirkt das Mischpult.
   Ändert sich der Song beim Abspielen, läuft die Musik an derselben Stelle mit den neuen Noten weiter.
 - **MP3** spielt `output/<name>.mp3`, genau das, was in den Film kommt. Ist die MP3 älter als die
-  `.ly`-Datei, steht „Master veraltet“ da; „Master erstellen“ ruft dasselbe `render` wie die CLI auf.
+  `.ly`-Datei, heißt der Knopf „Master neu erstellen“; „Master erstellen“ ruft dasselbe `render` wie
+  die CLI auf. **MP3 herunterladen** speichert die Datei mit dem Songtitel als Namen. Weicht das
+  Mischpult von der Grundstellung ab, fragt das Studio vorher, ob Claude die Mischung erst in die
+  Noten schreiben soll (das Mischpult selbst kommt nicht in die MP3).
+- **Abspielkopf:** Beim Abspielen läuft eine Linie durch die Partitur, klingende Noten leuchten, die
+  Ansicht scrollt mit. Dafür schreibt die Vorschau zu jedem Notenkopf seine Zeit ins SVG
+  (`lilypond/studio-settings.ly`, nur für die Vorschau, `-dinclude-settings`); `notes.json` liefert
+  die Tempokarte, um daraus Sekunden zu machen. Songs mit `\repeat volta`, `segno` oder `percent`
+  (in der Partitur einmal, im Klang zweimal) zeigen keinen Abspielkopf, weil die Zeiten dort nicht passen.
 - Tempo ± ändert nur das Anhören. Für die Noten: Chat („Mach es schneller“) oder `\tempo` im Code.
 
 ## Architektur
@@ -122,7 +144,9 @@ WebSocket (dort gilt kein CORS).
 | `PUT /api/songs/{name}` | Speichern `{source, mtime}`; `409` mit aktueller Fassung, wenn die Datei inzwischen geändert wurde |
 | `GET /api/songs/{name}/notes` | `notes.json`: Tempo- und Taktkarte, Spuren mit Noten in Sekunden |
 | `GET /api/songs/{name}/score.svg`, `…/score.midi` | Vorschau aus `output/.studio/<name>/` |
-| `GET /api/songs/{name}/master.mp3` | `output/<name>.mp3` |
+| `GET /api/songs/{name}/master.mp3` | `output/<name>.mp3`; mit `?download=1` als Download mit dem Songtitel als Dateiname |
+| `GET /api/songs/{name}/engrave` | `engrave.json` der letzten Vorschau mit LilyPond-Protokoll (Technik) |
+| `GET /score-fonts/{datei}` | die Textschrift der Partitur (C059) aus der LilyPond-Installation, nur diese vier Dateien |
 | `POST /api/songs/{name}/master` | „Master erstellen“ starten (`202`, oder `409` wenn schon läuft) |
 | `GET /soundfont.sf2` | der SoundFont für LIVE (ein Tag im Browser-Cache) |
 | `WS /ws` | Ereignisse (siehe unten) und Chat |
@@ -147,10 +171,16 @@ Erlaubt ist nur:
 - `uv run render …`, `uv run check …`, `git add songs/…`, `git commit -m …`,
   `git log|status|diff|show …`, auch mit `&&` verkettet und mit `cd` in den Repo-Ordner.
 
-Pipes, Umleitungen, `;`, `$(…)`, Backticks und Hintergrund-`&` werden außerhalb von
-Anführungszeichen abgelehnt. Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch,
+Pipes, Umleitungen, `;`, `#`, `$(…)`, Backticks und Hintergrund-`&` werden außerhalb von
+Anführungszeichen abgelehnt, ebenso `*`, `?`, `[` außer bei `uv run render` und `git add`. Den Befehl
+zerlegt das Studio selbst genau wie bash (nicht mit `shlex`, das `#` anders liest als bash). Die Prüfung läuft zweimal: ein PreToolUse-Hook lehnt ab (greift auch,
 wenn eine Einstellung etwas automatisch erlauben würde), `can_use_tool` erlaubt nur Geprüftes.
-Rückfragen an das Kind gibt es nicht. Abgelehntes erscheint als roter Chip „nicht erlaubt“.
+Rückfragen an das Kind gibt es nicht. Abgelehntes erscheint als gedämpfter Chip „gesperrt“ (für das
+Kind kein Fehler: Claude nimmt dann den erlaubten Weg). Der Grund nennt Claude genau diesen Weg
+(z. B. „Songs änderst du mit Edit“ bei `python3`/`sed`, „keine Pipes“ bei `| tail`). Eingabe und
+Grund stehen im Verlauf und in der Technik-Ansicht. Bei Write/Edit prüft `lysafe` die ganze Datei,
+wie sie danach aussähe, nicht nur den eingefügten Ausschnitt (`Sekunden"` allein sähe aus wie ein
+Text ohne Anfang). Commit-Nachrichten dürfen mehrzeilig sein (Zeilenumbruch nur in Anführungszeichen).
 Web, Subagenten und Notebooks sind ganz abgeschaltet, ein Gespräch hat höchstens 40 Schritte.
 Bei `uv run render` sind nur Song-Namen, `songs/<name>.ly`, Muster ohne Ordner, `--open` und
 `--lufs` erlaubt (also kein `--soundfont`, auch nicht abgekürzt; `render` nimmt ohnehin keine
@@ -273,8 +303,16 @@ Getestet unter **Linux in Chrome**, Fenster ca. 1570 × 780 Pixel:
 - `uv run check` (Zeile „Studio“ läuft/aus), sauberes Beenden mit Strg+C und SIGTERM
 - `uv run render` unverändert (keine Änderung an `render.py`/`tools.py`)
 
+Nachgetestet (28. November 2026, Linux, Chrome): 2560 × 1440, 1920 × 1080, 1366 × 768, 1280 × 800, 1024 × 700
+(Chat ein- und ausgeklappt), Hinweis unter 900 px; Abspielkopf in `schelm` und `romantik` (Tempo-
+und Tonartwechsel); Code-Ansicht springt beim Umschalten zur Auswahl und bleibt nach einer
+Änderung von außen stehen; MP3-Download (`Band.mp3`); Rückfrage beim Master mit verstelltem
+Mischpult; Chat „Schneller“ an einem Test-Song: 4 Werkzeuge, keine Sperre, alles auf Deutsch,
+Hinweis auf „MP3 herunterladen“.
+
 **Nicht getestet:** Windows und macOS (Startdateien, Ports, Unterprozesse), Firefox und Safari,
-andere Bildschirmgrößen (gebaut für 1366 × 768 bis 1920 × 1080), Touch-Bedienung.
+Touch-Bedienung. Fenstergrößen 1920 × 1080, 1366 × 768, 1280 × 800 und 1024 × 700 sind im
+Browser durchgesehen (siehe unten).
 
 ## Bekannte Grenzen
 
@@ -294,5 +332,5 @@ andere Bildschirmgrößen (gebaut für 1366 × 768 bis 1920 × 1080), Touch-Bedi
 
 ## Bewusst nicht in v1
 
-Bild zum Ton (Video-Sync, Marker), Takes/A-B-Vergleich aus Git, Abspielkopf in der Partitur,
+Bild zum Ton (Video-Sync, Marker), Takes/A-B-Vergleich aus Git,
 Mehrbenutzer-/Klassenzimmer-Modus, Szenen-Formular.

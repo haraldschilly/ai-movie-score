@@ -2,6 +2,7 @@
 // LCARS status chips ("NOTEN SCHREIBEN · ABENTEUER"), not as raw commands.
 // Context chips (current song, clicked note, mixer settings) travel with the message.
 
+import { openChat } from "./bridge.js";
 import { currentSong, emit, on, send, state } from "./core.js";
 import { describeMix } from "./mixer.js";
 import { blip } from "./sfx.js";
@@ -75,14 +76,28 @@ function bubble(entry) {
   );
 }
 
+const STATE_TEXT = { run: "läuft", ok: "fertig", error: "Fehler", blocked: "gesperrt" };
+
 function chip(entry) {
+  const why = [entry.input, entry.reason].filter(Boolean);
   const node = el(
-    `div.chat-tool.${entry.status}`,
-    { "data-id": entry.id, "data-tool": entry.tool_id, "data-kind": entry.kind },
-    el("i.led"),
-    el("span.label", {}, upper(entry.label)),
-    entry.detail ? el("span.detail", {}, upper(entry.detail)) : null,
-    el("span.state", {}, { run: "läuft", ok: "fertig", error: "Fehler", blocked: "nicht erlaubt" }[entry.status] || ""),
+    "div.chat-tool-box",
+    { "data-id": entry.id, "data-tool": entry.tool_id },
+    el(
+      `div.chat-tool.${entry.status}`,
+      {
+        "data-kind": entry.kind,
+        "data-tip": entry.status === "blocked"
+          ? "Das darf Claude im Studio nicht. Claude nimmt dann einen anderen, erlaubten Weg."
+          : null,
+      },
+      el("i.led"),
+      el("span.label", {}, upper(entry.label)),
+      entry.detail ? el("span.detail", {}, upper(entry.detail)) : null,
+      el("span.state", {}, STATE_TEXT[entry.status] || ""),
+    ),
+    // Technik: what exactly was asked, and why it was refused or failed
+    why.length ? el("div.chat-tool-why.eng-only", {}, ...why.map((t, i) => el(i ? "div.reason" : "code", {}, t))) : null,
   );
   return node;
 }
@@ -155,11 +170,12 @@ function renderControls() {
   document.body.classList.toggle("chat-busy", Boolean(c.busy));
 }
 
-function submit(text) {
+function submit(text, { songWide = false } = {}) {
   const c = state.chat || {};
   text = (text ?? $("#chat-text").value).trim();
   if (!text || c.busy || !c.available) return;
-  const ctx = { song: state.current, label: context?.label, mix: mixContext };
+  // "Schneller" & co. mean the whole song: a note clicked long ago must not go with it
+  const ctx = { song: state.current, label: songWide ? null : context?.label, mix: mixContext };
   if (!send({ type: "chat.send", text, context: ctx })) return;
   blip("send");
   $("#chat-text").value = "";
@@ -169,6 +185,7 @@ function submit(text) {
 }
 
 function draft(text, focusEnd = true) {
+  openChat();
   const t = $("#chat-text");
   t.value = text;
   t.focus();
@@ -187,7 +204,7 @@ export function initChat() {
           "data-tip": q.draft ? "Beschreib Claude deine neue Szene." : `Schickt an Claude: „${q.text}“`,
           onclick: () => {
             if (q.draft) return draft(q.text);
-            submit(q.text);
+            submit(q.text, { songWide: true });
           },
         },
         q.label,
@@ -249,6 +266,7 @@ export function initChat() {
     }
     live = null;
     append(node);
+    if (!state.prefs.chat && m.entry.role !== "user") $("#btn-chat").classList.add("blink"); // folded: show there is news
     if (m.entry.role === "assistant") blip("tap");
     if (m.entry.role === "error") blip("alert");
   });
@@ -274,11 +292,13 @@ export function initChat() {
 
   // --- context from other panels ---
   on("context", (c) => {
+    if (!c && context?.kind !== "note") return;
     context = c;
     renderContext();
   });
   on("chat:draft", ({ text }) => draft(text));
   on("chat:mix", () => {
+    openChat();
     const parts = describeMix();
     if (!parts.length) {
       append(el("div.chat-status.warn", {}, "Stell erst am Mischpult etwas ein (leiser, stumm, links …)."));

@@ -24,6 +24,10 @@ from ..tools import OUT, lilypond_exe, rel
 from . import midi
 
 STUDIO = OUT / ".studio"
+# note times for the playhead in the score (trusted studio code, see the file)
+SETTINGS = Path(__file__).parent / "lilypond" / "studio-settings.ly"
+# bump when the preview output changes, so old previews are engraved again
+PREVIEW_VERSION = 2
 
 # with LC_ALL=C LilyPond writes English keywords, whatever the system language is
 RE_DIAG = re.compile(
@@ -67,7 +71,8 @@ def diagnostics(log: str) -> tuple[list[dict], list[dict]]:
 def needs_engrave(song: Path) -> bool:
     info = read_json(song_dir(song.stem) / "engrave.json")
     try:
-        return not info or info.get("source_mtime") != song.stat().st_mtime
+        return (not info or info.get("source_mtime") != song.stat().st_mtime
+                or info.get("version") != PREVIEW_VERSION)
     except OSError:
         return False
 
@@ -88,7 +93,7 @@ def engrave(song: Path) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
         dest.mkdir(parents=True, exist_ok=True)
         result = {
-            "name": name, "ok": False,
+            "name": name, "ok": False, "version": PREVIEW_VERSION,
             "errors": [{"file": song.name, "line": e.line, "col": e.col, "message": e.what}],
             "warnings": [], "log": str(e), "seconds": 0.0, "source_mtime": source_mtime,
             "engraved_at": time.time(), "has_score": (dest / "score.svg").exists(),
@@ -98,7 +103,7 @@ def engrave(song: Path) -> dict:
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
     r = run(
         [lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
-         "-o", rel(tmp / name), rel(song)],
+         f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(song)],
         check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
     )
     log = "\n".join(line for line in (r.stderr or "").splitlines() if not any(n in line for n in NOISE))
@@ -128,6 +133,7 @@ def engrave(song: Path) -> dict:
 
     result = {
         "name": name,
+        "version": PREVIEW_VERSION,
         "ok": ok,
         "errors": errors,
         "warnings": warnings,

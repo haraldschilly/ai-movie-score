@@ -29,6 +29,13 @@
 #wheel { width: min(100%, 176px); aspect-ratio: 1; }
 
 /* ---------- Partitur ------------------------------------------------ */
+/* the text font LilyPond measured with (served from its install, see server.py) */
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Roman.otf"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Bold.otf"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-Italic.otf"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "LilyText"; src: url("/score-fonts/C059-BdIta.otf"); font-weight: 700; font-style: italic; }
+.score-paper text { letter-spacing: normal; word-spacing: normal; }
+.score-paper text[font-family="serif"] { font-family: "LilyText", serif; }  /* chord names (sans) keep theirs */
 .view-score { gap: 8px; }
 .score-scroll {
   flex: 1; min-height: 0; overflow: auto;
@@ -46,7 +53,10 @@
 .score-foot { display: flex; align-items: center; gap: var(--seam); height: 34px; }
 .score-readout { display: flex; align-items: stretch; height: 30px; gap: var(--seam); min-width: 0; }
 .score-readout .label { display: flex; align-items: center; padding: 0 12px; border-radius: 15px 0 0 15px; background: var(--c3); color: var(--ink); font-size: 13px; text-transform: uppercase; }
-.score-readout .value { display: flex; align-items: center; color: var(--c5); font-size: 17px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.score-readout .value { display: block; line-height: 30px; min-width: 0; color: var(--c5); font-size: 17px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.score-foot { min-width: 0; }
+.score-foot > * { flex-shrink: 0; }
+.score-foot > .score-readout { flex-shrink: 1; }
 .score-foot .spacer { flex: 1; }
 .score-foot .pill { min-height: 30px; }
 .zoom-val { min-width: 40px; text-align: center; font-size: 22px; color: var(--c2); }
@@ -54,7 +64,14 @@
 /* ---------- Code ---------------------------------------------------- */
 :root { --code-font: ui-monospace, "DejaVu Sans Mono", "Cascadia Mono", Consolas, Menlo, monospace; }
 .view-code { gap: 6px; }
-.code-bar { display: flex; align-items: center; gap: var(--seam); height: 34px; text-transform: uppercase; }
+.code-bar { display: flex; align-items: center; gap: var(--seam); height: 34px; text-transform: uppercase; min-width: 0; }
+.code-bar > * { flex-shrink: 0; }
+.code-bar > .code-file, .code-bar > .code-where { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.view-code { container: code / inline-size; }
+@container code (max-width: 520px) {
+  .code-file { display: none; }
+  .code-status { padding: 0 8px; }
+}
 .code-bar .spacer { flex: 1; }
 .code-file { color: var(--c3); font-size: 16px; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .code-where { color: var(--c5); font-size: 15px; white-space: nowrap; margin-right: 8px; }
@@ -73,6 +90,11 @@
 .stage-body.split #view-score { flex: 1.15 1 0; }
 .stage-body.split #view-code { flex: 1 1 0; }
 .stage-body.split { gap: 14px; --code-size: 15px; }
+.stage-body { container: stagebody / inline-size; }
+@container stagebody (max-width: 820px) {
+  .stage-body.split #view-code { display: none; }
+  .split-btn { display: none; }
+}
 
 /* ---------- Songliste: ungespeicherte Änderungen ------------------- */
 .song-row { position: relative; }
@@ -111,8 +133,10 @@
 .fader.readonly { cursor: default; }
 .fader:focus-visible { box-shadow: 0 0 0 2px var(--c6); border-radius: 6px; }
 .scale { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 3px; }
+.fader { container: fader / size; }
+@container fader (max-height: 96px) { .scale .seg { font-size: 0; } }
 .scale .seg {
-  flex: 1; display: flex; align-items: center; justify-content: flex-end; padding-right: 5px;
+  flex: 1; min-height: 0; overflow: hidden; line-height: 1; display: flex; align-items: center; justify-content: flex-end; padding-right: 5px;
   font-style: normal; font-size: 11px; color: #000; border-radius: 3px;
   background: color-mix(in srgb, var(--segc) 24%, #000);
   transition: background-color 0.06s;
@@ -134,6 +158,11 @@
 .strip-btns { display: flex; gap: 3px; width: 100%; }
 .strip-btns .pill { flex: 1; min-height: 24px; padding: 0 4px; font-size: 11px; justify-content: center; }
 .strip-btns .mute { --pc: var(--c4); }
+@media (max-height: 820px) {
+  .pan { width: 28px; height: 28px; }
+  .strip-btns .pill { min-height: 22px; }
+  .strip { gap: 3px; }
+}
 .strip-btns .solo { --pc: var(--c5); }
 .strip-btns .mute.is-on { --pc: var(--alert); background: var(--alert) !important; }
 .strip.master { flex: 0 0 96px; margin-left: auto; border-left: 4px solid var(--c2); padding-left: 10px; }
@@ -181,8 +210,9 @@
 .chat-entry .ctx { margin-top: 2px; --cc: var(--c4); font-size: 12px; height: 22px; }
 .chat-entry.live .body .md > :last-child::after { content: "▍"; color: var(--c2); animation: blink 0.8s steps(2, start) infinite; }
 .chat-entry .detail { font-size: 12px; color: var(--dim); margin-top: 4px; }
+.chat-tool-box { margin-left: 66px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .chat-tool {
-  display: flex; align-items: center; gap: 8px; margin-left: 66px; height: 26px; padding: 0 12px 0 8px;
+  display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px 0 8px;
   border-radius: 13px; background: #140d07; box-shadow: inset 0 0 0 2px var(--c4);
   font-size: 13px; text-transform: uppercase; color: var(--c1); white-space: nowrap; overflow: hidden;
 }
@@ -192,9 +222,15 @@
 .chat-tool .led { width: 10px; height: 10px; flex: 0 0 10px; }
 .chat-tool.run .led { background: var(--c5); animation: blink 0.6s steps(2, start) infinite; }
 .chat-tool.ok .led { background: var(--ok); }
-.chat-tool.error .led, .chat-tool.blocked .led { background: var(--alert); }
-.chat-tool.blocked { box-shadow: inset 0 0 0 2px var(--alert); }
-.chat-tool.blocked .state, .chat-tool.error .state { color: var(--alert); }
+.chat-tool.error .led { background: var(--alert); }
+.chat-tool.error .state { color: var(--alert); }
+/* refused by the child lock: not an error for the kid, Claude just takes another way */
+.chat-tool.blocked { box-shadow: inset 0 0 0 2px #3a2c22; color: var(--dim); }
+.chat-tool.blocked .label, .chat-tool.blocked .detail, .chat-tool.blocked .state { color: var(--dim); }
+.chat-tool.blocked .led { background: #3a2c22; }
+.chat-tool-why { padding: 0 10px 2px; font-size: 12px; line-height: 1.3; color: var(--c3); overflow-wrap: anywhere; }
+.chat-tool-why code { font-family: var(--code-font); font-size: 11px; color: var(--c6); }
+.chat-tool-why .reason { color: var(--c5); }
 .chat-tool[data-kind="write"] { box-shadow: inset 0 0 0 2px var(--c2); }
 .chat-status { text-align: center; color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; }
 .chat-status.warn { color: var(--c5); }
@@ -208,3 +244,85 @@
 .chat-context .chip.ctx { --cc: var(--c2); }
 .chat-context .chip.mix { --cc: var(--c5); }
 body.chat-busy .elbow.tr { animation: pulse 1.4s ease-in-out infinite; }
+
+[hidden] { display: none !important; }
+
+/* ---------- Bühnenkopf: Master und Download ------------------------- */
+#btn-download { --pc: var(--ok); text-decoration: none; }
+#btn-download.stale { --pc: var(--dim); }
+#btn-master.secondary { --pc: var(--c4); }
+#btn-master.attention { --pc: var(--c5); }
+
+/* ---------- Rückfrage (Dialog) -------------------------------------- */
+dialog.ask {
+  max-width: min(520px, 90vw); padding: 0; border: 0; border-radius: 0 28px 28px 0;
+  border-left: 18px solid var(--c2); background: #120c06; color: var(--c7);
+}
+dialog.ask::backdrop { background: rgb(0 0 0 / 0.65); }
+.ask-head { padding: 14px 22px 0; color: var(--c2); font-size: 20px; text-transform: uppercase; letter-spacing: 0.04em; }
+.ask-text { margin: 10px 22px 16px; font-size: 18px; line-height: 1.35; }
+.ask-buttons { display: flex; flex-wrap: wrap; gap: var(--seam); justify-content: flex-end; padding: 0 18px 18px; }
+.ask-buttons .pill { --pc: var(--c4); }
+.ask-buttons .pill.primary { --pc: var(--c2); }
+
+/* ---------- Abspielkopf in der Partitur ----------------------------- */
+.score-paper { position: relative; }
+.playhead {
+  position: absolute; left: -1.5px; top: 0; width: 3px; border-radius: 2px;
+  background: var(--c5); box-shadow: 0 0 10px var(--c5); opacity: 0.85;
+  pointer-events: none; will-change: transform;
+}
+.score-paper g.now, .score-paper g.now a.note { color: var(--c5); }
+
+/* ---------- Technik (ersetzt das Mischpult) ------------------------- */
+.mixer .framebox.technik { display: none; }
+body.engineer .mixer .framebox.mix { display: none; }
+body.engineer .mixer .framebox.technik { display: flex; flex-direction: column; gap: 8px; --fc: var(--c4); }
+.tk-tabs { display: flex; gap: var(--seam); flex: 0 0 auto; }
+.tk-tab { --pc: var(--c4); }
+.tk-tab.is-on { --pc: var(--c7); }
+.tk-body { flex: 1; min-height: 0; overflow: auto; padding-right: 6px; font-size: 15px; scrollbar-width: thin; scrollbar-color: var(--c4) #000; }
+.tk-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 2px 0; }
+.tk-row .k { color: var(--c3); text-transform: uppercase; font-size: 13px; padding-top: 2px; }
+.tk-row .v { color: var(--c7); overflow-wrap: anywhere; }
+.tk-row.bad .v { color: var(--alert); }
+.tk-row.warn .v { color: var(--c5); }
+.tk-sub { margin: 10px 0 4px; color: var(--c2); font-size: 13px; text-transform: uppercase; }
+.tk-log { margin: 0; padding: 8px 10px; background: #120c06; color: var(--c1); font: 12px/1.4 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tk-empty { margin: 4px 0; color: var(--dim); }
+.tk-call { margin: 0 0 6px; padding: 4px 10px; border-left: 4px solid var(--dim); background: #120c06; font-size: 13px; }
+.tk-call.error { border-color: var(--alert); }
+.tk-call-head { color: var(--c2); text-transform: uppercase; }
+.tk-call code { display: block; font: 12px/1.35 var(--code-font); color: var(--c6); overflow-wrap: anywhere; }
+.tk-call .reason { color: var(--c5); }
+
+/* ---------- große Vollbilder (z. B. 2560 × 1440): Spalten und Schrift wachsen mit ---------- */
+@media (min-width: 2200px) {
+  :root { --list: clamp(272px, 14vw, 380px); --chat: clamp(450px, 24vw, 680px); --arm-l: 170px; --arm-r: 120px; --top: 84px; }
+  body { font-size: 18px; }
+  .song-row { height: 54px; grid-template-columns: 54px 1fr 60px; }
+  .song-row .name, .song-row .nr { font-size: 18px; }
+  .song-row .sec { font-size: 36px; }
+  .block .label { font-size: 16px; }
+  .arm .block { min-height: 52px; }
+  .chat-entry .body { font-size: 20px; }
+  .chat-entry { grid-template-columns: 70px 1fr; }
+  .chat-tool-box { margin-left: 78px; }
+  .chat-tool { height: 30px; font-size: 15px; }
+  .chat-form textarea { font-size: 20px; }
+  .chat-quick .pill { min-height: 40px; font-size: 15px; }
+  .stage-head .meta { font-size: 20px; }
+  .pill { min-height: 46px; font-size: 17px; }
+  .pill.small { min-height: 34px; font-size: 15px; }
+  .score-readout .value { font-size: 20px; }
+  .tk-body { font-size: 17px; }
+  .stage-body:not(.split) { --code-size: 19px; }
+  .stage-body.split { --code-size: 17px; }
+}
+@media (min-width: 2200px) and (min-height: 1300px) {
+  :root { --low: clamp(260px, 25vh, 380px); }
+  #wheel svg { max-height: 230px; }
+  .strip { max-width: 130px; }
+  .fader-value { font-size: 18px; }
+  .strip-name, .strip-nr { font-size: 14px; }
+}

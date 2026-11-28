@@ -60,6 +60,16 @@ _BOOLEANS = {"t", "f", "true", "false"}
 _STRING_ESCAPES = set('"\\nt')
 
 
+def _text_could_name(text: str, word: str) -> bool:
+    """Could this string stand for the property `word`? LilyPond accepts strings where it
+    expects a name (`"output-filename" = …`, property paths), but a name has no spaces. So
+    a title like "Spaß mit fonts" is fine; anything without inner whitespace, or with the
+    word next to a dot (a path like "x fonts.serif"), is refused."""
+    if not re.search(r"\s", text.strip()):
+        return True
+    return f".{word}" in text or f"{word}." in text
+
+
 class UnsafeLy(ValueError):
     def __init__(self, line: int, col: int, what: str) -> None:
         super().__init__(f"Zeile {line}: {what}")
@@ -101,7 +111,7 @@ def check_source(src: str) -> None:
             fail(start, "Text ohne schließendes Anführungszeichen")
         text = "".join(chars)
         for word in _BLOCKED_WORDS:
-            if word in text:
+            if word in text and _text_could_name(text, word):
                 fail(start, f"„{word}“ ist hier nicht erlaubt")
         return i + 1
 
@@ -157,7 +167,7 @@ def check_source(src: str) -> None:
             return end
         if _NAME.fullmatch(token):
             fail(i, f"„#{token}“ ist hier nicht erlaubt (erlaubt: Zahlen, ##t/##f, #'name, "
-                    "#UP/#DOWN/#LEFT/#RIGHT/#CENTER, Farben wie #red)")
+                    "#UP/#DOWN/#LEFT/#RIGHT/#CENTER/#X/#Y, Farben wie #red)")
         fail(i, f"„#{nxt}“ startet Scheme-Code, das ist hier nicht erlaubt")
         return end
 

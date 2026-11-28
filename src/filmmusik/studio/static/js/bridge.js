@@ -3,7 +3,8 @@
 
 import { api, currentSong, emit, on, savePrefs, songUrl, state } from "./core.js";
 import { blip } from "./sfx.js";
-import { $, $$, el, pad, upper } from "./ui.js";
+import { describeMix } from "./mixer.js";
+import { $, $$, ask, el, pad, upper } from "./ui.js";
 
 const LEDS = [
   ["lilypond", "Noten", "LilyPond setzt die Noten."],
@@ -25,6 +26,7 @@ export function initBridge() {
 
   // --- toggles in the left arm -------------------------------------------
   const toggles = {
+    "#btn-chat": "chat",
     "#btn-follow": "follow",
     "#btn-sounds": "sounds",
     "#btn-engineer": "engineer",
@@ -36,6 +38,8 @@ export function initBridge() {
       applyPrefs();
       blip("toggle");
       if (key === "follow" && state.prefs.follow) followLatest();
+      if (key === "engineer") emit("engineer", state.prefs.engineer);
+      if (key === "chat") $("#btn-chat").classList.remove("blink");
     });
   }
   $("#btn-palette").addEventListener("click", () => {
@@ -51,10 +55,28 @@ export function initBridge() {
   $("#btn-master").addEventListener("click", async () => {
     const song = currentSong();
     if (!song || state.mastering.has(song.name)) return;
+    // the mixer only changes the LIVE preview; the MP3 comes from the notes
+    const mix = describeMix();
+    if (mix.length) {
+      blip("alert");
+      const choice = await ask({
+        title: "Mischung noch nicht in den Noten",
+        text: `Dein Mischpult (${mix.join(", ")}) wirkt nur beim Vorhören. Die MP3 entsteht aus den Noten. ` +
+          "Soll Claude die Mischung zuerst in die Noten schreiben?",
+        buttons: [
+          { label: "Erst an Claude", value: "claude", primary: true },
+          { label: "Trotzdem erstellen", value: "anyway" },
+          { label: "Abbrechen", value: null },
+        ],
+      });
+      if (choice === "claude") return emit("chat:mix");
+      if (choice !== "anyway") return;
+    }
     blip("send");
     const r = await api(songUrl(song.name, "master"), { method: "POST" });
     if (!r.ok && r.status !== 409) blip("alert");
   });
+  $("#btn-download").addEventListener("click", () => blip("done"));
   $("#alert-code").addEventListener("click", () => {
     const err = currentSong()?.engrave?.errors?.[0];
     showView("code");
@@ -120,11 +142,21 @@ function applyPrefs() {
   document.body.classList.toggle("pal-bruecke", p.palette === "bruecke");
   document.body.classList.toggle("pal-abendrot", p.palette !== "bruecke");
   document.body.classList.toggle("engineer", p.engineer);
-  for (const [sel, on_] of [["#btn-follow", p.follow], ["#btn-sounds", p.sounds], ["#btn-engineer", p.engineer]]) {
+  document.body.classList.toggle("chat-folded", !p.chat);
+  for (const [sel, on_] of [["#btn-follow", p.follow], ["#btn-sounds", p.sounds], ["#btn-engineer", p.engineer], ["#btn-chat", p.chat]]) {
     $(sel).classList.toggle("is-on", on_);
     $(sel).setAttribute("aria-pressed", String(on_));
   }
   $("#btn-palette .label").textContent = p.palette === "bruecke" ? "Brücke" : "Abendrot";
+}
+
+/** Open the folded chat (something was handed to Claude). */
+export function openChat() {
+  if (state.prefs.chat) return;
+  state.prefs.chat = true;
+  savePrefs();
+  applyPrefs();
+  $("#btn-chat").classList.remove("blink");
 }
 
 export function followLatest() {
@@ -187,27 +219,26 @@ function renderSong(song) {
     );
   }
 
-  // master state
+  // master state: one button to make the MP3, one to take it home
   const busy = state.mastering.has(song.name);
   const btn = $("#btn-master");
-  btn.textContent = busy ? "Master läuft …" : "Master erstellen";
+  const m = song.master || {};
+  btn.textContent = busy ? "Master läuft …" : m.stale ? "Master neu erstellen" : "Master erstellen";
   btn.classList.toggle("blink", busy);
+  btn.classList.toggle("secondary", Boolean(m.exists && !m.stale && !busy));
+  btn.classList.toggle("attention", Boolean(m.stale && !busy));
   btn.setAttribute("aria-disabled", String(busy));
-  const mchip = $("#master-chip");
-  if (!song.master?.exists) {
-    mchip.hidden = false;
-    mchip.className = "chip";
-    mchip.textContent = "Noch kein Master";
-  } else if (song.master.stale) {
-    mchip.hidden = false;
-    mchip.className = "chip alert";
-    mchip.textContent = "Master veraltet";
-  } else {
-    mchip.hidden = false;
-    mchip.className = "chip ok";
-    mchip.textContent = "Master fertig";
+  btn.dataset.tip = m.stale
+    ? "Die Noten sind neuer als die MP3. Master neu erstellen, dann passt die MP3 wieder."
+    : "Master erstellen: macht aus den Noten die fertige MP3 für deinen Film (dauert ein paar Sekunden).";
+  const dl = $("#btn-download");
+  dl.hidden = !m.exists;
+  if (m.exists) {
+    dl.href = `${songUrl(song.name, "master.mp3")}?download=1&v=${m.mtime}`;
+    dl.textContent = m.stale ? "Alte MP3" : "MP3 herunterladen";
+    dl.classList.toggle("stale", Boolean(m.stale));
+    dl.dataset.tip = m.stale
+      ? "Das ist noch die MP3 von vorher, ohne deine letzten Änderungen."
+      : `Die fertige Musik für dein Videoprogramm. Sie liegt auch im Ordner ${m.folder}.`;
   }
-  mchip.dataset.tip = song.master?.exists
-    ? `Die MP3 für deinen Film liegt im Ordner ${song.master.folder}`
-    : "Noch keine MP3. Klick auf „Master erstellen“.";
 }

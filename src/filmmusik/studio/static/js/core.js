@@ -20,6 +20,7 @@ function loadPrefs() {
     sounds: true,
     engineer: false,
     split: window.innerWidth >= 1600, // score and code side by side on big screens
+    chat: window.innerWidth >= 1200,  // chat column open; folded on small screens
     last: null,
   };
   try {

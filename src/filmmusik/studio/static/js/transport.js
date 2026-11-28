@@ -94,6 +94,7 @@ export function initTransport() {
   core.setAttribute("class", "wheel-core");
   core.setAttribute("tabindex", "0");
   core.setAttribute("role", "button");
+  core.setAttribute("aria-label", "Abspielen");
   core.dataset.tip = "Abspielen / Pause (Leertaste)";
   const circle = document.createElementNS(SVG, "circle");
   circle.setAttribute("cx", C);
@@ -131,6 +132,7 @@ export function initTransport() {
   function render() {
     glyph.setAttribute("d", player.playing ? "M86 80h10v40h-10z M104 80h10v40h-10z" : "M88 78v44l36 -22z");
     core.classList.toggle("playing", player.playing);
+    core.setAttribute("aria-label", player.playing ? "Pause" : "Abspielen");
     nodes.loop.classList.toggle("on", player.loop);
     nodes.faster.classList.toggle("on", player.rate > 1);
     nodes.slower.classList.toggle("on", player.rate < 1);
