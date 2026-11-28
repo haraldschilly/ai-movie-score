@@ -128,7 +128,7 @@ def test_paused_chat_does_not_call_claude(studio_chat: chat.Chat) -> None:
 
 
 def test_limits_survive_a_restart(studio_chat: chat.Chat) -> None:
-    studio_chat.limits = limits.from_event(RAW, NOW)
+    studio_chat.limits = limits.from_event(RAW_NOW(), time.time())
     studio_chat.model_name, studio_chat.key_source = "claude-opus-5-5", "none"
     studio_chat._save()
     again = chat.Chat(studio_chat.studio)
@@ -295,7 +295,9 @@ def test_top_level_rejected_counts_with_unified_windows() -> None:
                                    {"windows": {"five_hour": {"used": 0.9}}},
                                    {"windows": {"five_hour": {"used": float("nan"), "resets_at": 2e9}}},
                                    {"windows": {"five_hour": {"used": 0.9, "resets_at": float("inf")}}},
-                                   {"windows": {"five_hour": {"used": 0.9, "resets_at": 1e300}}}])
+                                   {"windows": {"five_hour": {"used": 0.9, "resets_at": 1e300}}},
+                                   {"windows": {"five_hour": {"used": 1e307, "resets_at": 2e9}}},
+                                   {"windows": {"five_hour": {"used": 10**400, "resets_at": 10**400}}, "at": 10**400}])
 def test_broken_saved_limits_do_not_break_a_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                  fake_sdk: type[_FakeClient], saved: Any) -> None:
     import json
@@ -351,3 +353,18 @@ def test_top_level_reset_time_wins_over_the_guess() -> None:
 
 def test_window_without_any_time_never_pauses() -> None:
     assert limits.pause({"windows": {"five_hour": {"used": 0.99}}}, 25, NOW) is None
+
+
+@pytest.mark.parametrize("raw", [{"rateLimitType": ["five_hour"], "status": "rejected"},
+                                 {"unifiedWindows": {"five_hour": {"utilization": 10**400, "resetsAt": 10**400}}},
+                                 {"unifiedWindows": {"five_hour": {"utilization": 1e307, "resetsAt": NOW + 60}}}])
+def test_absurd_events_do_not_raise(raw: dict[str, Any]) -> None:
+    lim = limits.from_event(raw, NOW)
+    limits.pause(lim, 25, NOW)
+    limits.pause(limits.clean(lim), 25, NOW)
+
+
+def test_a_reset_far_in_the_future_is_not_believed() -> None:
+    lim = limits.from_event({"unifiedWindows": {"seven_day": {"utilization": 0.9, "resetsAt": NOW + 30 * 86400}}}, NOW)
+    assert lim["windows"]["seven_day"]["resets_at"] == NOW + 7 * 86400
+    assert limits.clean({"windows": {"seven_day": {"used": 0.9, "resets_at": time.time() + 30 * 86400}}}) == {}

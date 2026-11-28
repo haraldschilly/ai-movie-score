@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from datetime import datetime
 from typing import Any
 
@@ -35,6 +36,7 @@ LABELS = {
 # how long a window lasts at most: a window reported without a reset time ends after that
 LENGTH = {"five_hour": 5 * 3600}
 WEEK = 7 * 86400
+HORIZON = WEEK + 86400  # a reset time further ahead than this is not believed
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 
@@ -50,13 +52,19 @@ def reserve() -> int:
 
 def _number(x: Any) -> float | None:
     """A real, finite number (JSON also allows NaN and Infinity), else None."""
-    return float(x) if type(x) in (int, float) and math.isfinite(x) else None
+    if type(x) not in (int, float):
+        return None
+    try:
+        f = float(x)  # a JSON integer can be too big for a float
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
 
 
 def _time(x: Any) -> int | None:
     """A plausible Unix time (before the year 2100), else None."""
     t = _number(x)
-    return int(t) if t is not None and 0 < t < 4_102_444_800 else None
+    return int(t) if t is not None and 1 <= t < 4_102_444_800 else None
 
 
 def from_event(raw: dict[str, Any], now: float) -> dict[str, Any]:
@@ -66,11 +74,13 @@ def from_event(raw: dict[str, Any], now: float) -> dict[str, Any]:
     windows = raw.get("unifiedWindows")
     if not isinstance(windows, dict) or not windows:
         # older CLI: only the window that triggered the event
-        kind = raw.get("rateLimitType")
+        kind = raw.get("rateLimitType") if isinstance(raw.get("rateLimitType"), str) else None
         windows = {kind: {"utilization": raw.get("utilization"), "resetsAt": raw.get("resetsAt"),
                           "status": raw.get("status")}} if kind else {}
-    kind = raw.get("rateLimitType")
+    kind = raw.get("rateLimitType") if isinstance(raw.get("rateLimitType"), str) else None
     top_reset = _time(raw.get("resetsAt"))
+    if top_reset and top_reset > now + HORIZON:
+        top_reset = None
     out: dict[str, dict[str, Any]] = {}
     for name, w in windows.items():
         if name not in LABELS or not isinstance(w, dict):
@@ -83,7 +93,9 @@ def from_event(raw: dict[str, Any], now: float) -> dict[str, Any]:
             used = 1.0  # Anthropic's own limit reached, even if the event names no number
         # its own reset time, else the top-level one if the event is about this window
         resets = _time(w.get("resetsAt")) or (top_reset if name == kind else None)
-        out[name] = {"used": max(0.0, used), "resets_at": resets or int(now + LENGTH.get(name, WEEK)),
+        if resets and resets > now + HORIZON:
+            resets = None  # no window lasts that long
+        out[name] = {"used": min(max(0.0, used), 10.0), "resets_at": resets or int(now + LENGTH.get(name, WEEK)),
                      "status": status}
     # the window that triggered the event may say "rejected" only at the top level
     if raw.get("status") == "rejected" and kind in LABELS:
@@ -103,9 +115,9 @@ def clean(saved: Any) -> dict[str, Any]:
         if name not in LABELS or not isinstance(w, dict):
             continue
         used, resets = _number(w.get("used")), _time(w.get("resets_at"))
-        if used is None or resets is None:
+        if used is None or resets is None or resets > time.time() + HORIZON:
             continue
-        windows[name] = {"used": max(0.0, used), "resets_at": resets,
+        windows[name] = {"used": min(max(0.0, used), 10.0), "resets_at": resets,
                          "status": w.get("status") if isinstance(w.get("status"), str) else None}
     at = _number(saved.get("at"))
     return {"windows": windows, "at": at or 0.0} if windows else {}
@@ -131,20 +143,21 @@ def pause(limits: dict[str, Any] | None, reserve_pct: int, now: float) -> dict[s
     worst = None
     windows = (limits or {}).get("windows") if isinstance(limits, dict) else None
     for name, w in (windows if isinstance(windows, dict) else {}).items():
-        if not isinstance(w, dict) or type(w.get("used")) not in (int, float):
+        if not isinstance(w, dict) or _number(w.get("used")) is None:
             continue  # a hand-edited chat.json must not lock the chat
         until = _time(w.get("resets_at"))
         if until is None:
-            at = _number(limits.get("at"))
+            at = _time(limits.get("at"))
             if not at:
                 continue  # no reset time and no report time: cannot end, so it must not pause
             until = int(at + LENGTH.get(name, WEEK))
         if until <= now:
             continue
-        over = w.get("status") == "rejected" or (reserve_pct > 0 and percent(w["used"]) >= 100 - reserve_pct)
+        used = min(_number(w["used"]) or 0.0, 10.0)
+        over = w.get("status") == "rejected" or (reserve_pct > 0 and percent(used) >= 100 - reserve_pct)
         # the window that frees up last decides how long the pause is
         if over and (worst is None or until > worst["until"]):
-            worst = {"window": name, "until": until, "used": w["used"]}
+            worst = {"window": name, "until": until, "used": used}
     return worst
 
 
