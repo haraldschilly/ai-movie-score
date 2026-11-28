@@ -140,3 +140,132 @@ def test_new_conversation_keeps_the_quota(studio_chat: chat.Chat) -> None:
     studio_chat.limits = limits.from_event(RAW, NOW)
     asyncio.run(studio_chat.handle({"type": "chat.reset"}))
     assert studio_chat.limits["windows"]
+
+
+# --- review of #17 -------------------------------------------------------------------------
+
+
+def test_a_window_without_reset_time_does_not_pause_forever() -> None:
+    lim = limits.from_event({"unifiedWindows": {"seven_day": {"utilization": 0.8}}}, NOW)
+    until = lim["windows"]["seven_day"]["resets_at"]
+    assert until == NOW + 7 * 86400
+    assert limits.pause(lim, 25, NOW)["until"] == until
+    assert limits.pause(lim, 25, until + 1) is None
+    five = limits.from_event({"unifiedWindows": {"five_hour": {"utilization": 0.8}}}, NOW)
+    assert five["windows"]["five_hour"]["resets_at"] == NOW + 5 * 3600
+
+
+def test_hand_edited_windows_neither_crash_nor_lock() -> None:
+    for lim in ({"windows": {"five_hour": {"used": 0.9}}, "at": NOW},          # no reset time
+                {"windows": {"five_hour": {"resets_at": NOW + 60}}, "at": NOW},  # no number
+                {"windows": {"five_hour": "kaputt"}}, {"windows": []}, [], None):
+        p = limits.pause(lim, 25, NOW + 6 * 3600)
+        assert p is None, lim
+
+
+def test_rejected_without_a_number_still_pauses() -> None:
+    lim = limits.from_event({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": NOW + 60}, NOW)
+    assert lim["windows"]["five_hour"]["used"] == 1.0
+    assert limits.pause(lim, 0, NOW)["window"] == "five_hour"
+
+
+@pytest.mark.parametrize(("used", "reserve", "paused"), [(0.745, 25, True), (0.744, 25, False),
+                                                         (0.29, 71, True), (0.75, 25, True)])
+def test_pause_uses_the_percent_the_studio_shows(used: float, reserve: int, paused: bool) -> None:
+    lim = limits.from_event({"unifiedWindows": {"five_hour": {"utilization": used, "resetsAt": NOW + 60}}}, NOW)
+    assert (limits.pause(lim, reserve, NOW) is not None) is paused
+
+
+def test_api_key_has_no_windows_and_no_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Old Abo numbers in chat.json must not lock a chat that now pays with an API key."""
+    monkeypatch.setattr(chat, "HISTORY", tmp_path / "chat.json")
+    first = chat.Chat(_Studio())
+    first.limits = limits.from_event({"unifiedWindows": {"seven_day": {"utilization": 0.99,
+                                                                       "resetsAt": time.time() + 86400}}}, time.time())
+    first.key_source = "none"
+    first._save()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    again = chat.Chat(_Studio())
+    assert again.limits == {} and again.state()["paused"] is None and again.state()["api_key"] is True
+
+
+# --- a whole turn with a stand-in for the SDK client -----------------------------------------
+
+
+class _FakeClient:
+    made: list[_FakeClient] = []
+    fail_connect = False
+
+    def __init__(self, options: Any) -> None:
+        self.resume = options.resume
+        self.queries: list[str] = []
+        self.closed = False
+        _FakeClient.made.append(self)
+
+    async def connect(self) -> None:
+        if _FakeClient.fail_connect:
+            raise RuntimeError("CLI startet nicht")
+
+    async def disconnect(self) -> None:
+        self.closed = True
+
+    async def query(self, prompt: str) -> None:
+        self.queries.append(prompt)
+
+    async def receive_response(self):  # noqa: ANN201
+        from claude_agent_sdk import RateLimitEvent, RateLimitInfo, ResultMessage, SystemMessage
+
+        yield SystemMessage("init", {"session_id": "s1", "model": "claude-opus-5-5", "apiKeySource": "none"})
+        # like the CLI: a report only after the first request of the first connection; the
+        # refreshed connection stays silent, so only the STALE throttle stops a refresh per turn
+        if self is _FakeClient.made[0] and len(self.queries) == 1:
+            yield RateLimitEvent(RateLimitInfo(status="allowed", raw=RAW_NOW()), uuid="u", session_id="s1")
+        yield ResultMessage("success", 10, 10, False, 1, "s1", total_cost_usd=0.01)
+
+
+def RAW_NOW() -> dict[str, Any]:  # noqa: N802
+    now = time.time()
+    return {"unifiedWindows": {"five_hour": {"utilization": 0.12, "resetsAt": now + 3600, "status": "allowed"},
+                               "seven_day": {"utilization": 0.3, "resetsAt": now + 86400, "status": "allowed"}}}
+
+
+@pytest.fixture
+def fake_sdk(monkeypatch: pytest.MonkeyPatch) -> type[_FakeClient]:
+    _FakeClient.made = []
+    _FakeClient.fail_connect = False
+    monkeypatch.setattr(chat, "ClaudeSDKClient", _FakeClient)
+    return _FakeClient
+
+
+def test_a_turn_records_model_login_and_usage(studio_chat: chat.Chat, fake_sdk: type[_FakeClient]) -> None:
+    asyncio.run(studio_chat._turn("hallo"))
+    st = studio_chat.state()
+    assert st["model_name"] == "claude-opus-5-5" and st["key_source"] == "none" and st["api_key"] is False
+    assert st["limits"]["windows"]["five_hour"]["used"] == 0.12
+    assert any(m["type"] == "chat_state" and m["chat"]["limits"] for m in studio_chat.hub.sent)
+
+
+def test_stale_usage_brings_a_second_connection_to_the_same_session(
+        studio_chat: chat.Chat, fake_sdk: type[_FakeClient]) -> None:
+    async def go() -> None:
+        await studio_chat._turn("eins")
+        studio_chat.limits["at"] -= limits.STALE + 1          # ten minutes later
+        await studio_chat._turn("zwei")
+        await studio_chat._turn("drei")  # still no new report, but just refreshed: no third connection
+    asyncio.run(go())
+    assert len(fake_sdk.made) == 2
+    first, second = fake_sdk.made
+    assert first.closed and second.resume == "s1"          # same conversation, old one closed
+    assert first.queries == ["eins"] and second.queries == ["zwei", "drei"]
+
+
+def test_failed_refresh_keeps_the_conversation(studio_chat: chat.Chat, fake_sdk: type[_FakeClient]) -> None:
+    async def go() -> None:
+        await studio_chat._turn("eins")
+        studio_chat.limits["at"] -= limits.STALE + 1
+        fake_sdk.fail_connect = True
+        await studio_chat._turn("zwei")
+    asyncio.run(go())
+    first = fake_sdk.made[0]
+    assert studio_chat.session_id == "s1" and studio_chat.client is first and not first.closed
+    assert first.queries == ["eins", "zwei"]

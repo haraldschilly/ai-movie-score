@@ -154,14 +154,23 @@ function renderContext() {
 }
 
 // --- model and Claude quota (limits.py) ------------------------------------------------
-const WINDOWS = { five_hour: "5 Std", seven_day: "Woche", seven_day_opus: "Woche Opus", seven_day_sonnet: "Woche Sonnet" };
-const clock = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+export const WINDOWS = { five_hour: "5 Std", seven_day: "Woche", seven_day_opus: "Woche Opus", seven_day_sonnet: "Woche Sonnet" };
+export const clock = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
-/** "claude-opus-5-5" -> "Opus 5.5"; before the first answer the alias from STUDIO_MODEL ("opus"). */
+/** "claude-opus-5-5" -> "Opus 5.5" (a date suffix is dropped); before the first answer the
+ *  alias from STUDIO_MODEL ("opus"). */
 export function modelLabel(c) {
-  const m = /claude-([a-z]+)-(\d+)-(\d+)/.exec(c.model_name || "");
-  const name = m ? `${m[1]} ${m[2]}.${m[3]}` : c.model || "--";
+  const m = /claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(c.model_name || "");
+  const name = m ? `${m[1]} ${m[2]}${m[3] ? "." + m[3] : ""}` : c.model || "--";
   return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Windows that still count (their reset time is ahead), as [name, window, whole percent]. */
+export function liveWindows(c) {
+  const now = Date.now() / 1000;
+  return Object.entries(c.limits?.windows || {})
+    .filter(([, w]) => typeof w?.used === "number" && !(w.resets_at && w.resets_at <= now))
+    .map(([name, w]) => [name, w, Math.round(w.used * 100)]); // same rounding as limits.percent()
 }
 
 /** The pause the server reported (reserve reached), unless its window has started over by now. */
@@ -171,19 +180,18 @@ export function pausedNow(c) {
 }
 
 function renderMeter(c) {
-  const now = Date.now() / 1000;
   const reserve = c.reserve ?? 0;
   const limit = 100 - reserve;
   const parts = [el("span.model", {}, modelLabel(c))];
   const tips = [`Modell: ${c.model_name || c.model || "unbekannt"}.`];
-  if (c.key_source && c.key_source !== "none") {
+  const api = Boolean(c.api_key);
+  const paused = pausedNow(c);
+  if (api) {
     parts.push(el("span", {}, "API-Key"));
     tips.push("Mit API-Key kostet jede Anfrage Guthaben; ein Abo-Kontingent gibt es dann nicht.");
   }
-  for (const [name, w] of Object.entries(c.limits?.windows || {})) {
-    if (w.resets_at && w.resets_at <= now) continue; // that window has started over
-    const pct = Math.round(w.used * 100);
-    const cls = reserve && pct >= limit ? ".bad" : reserve && pct >= limit - 15 ? ".warn" : "";
+  for (const [name, w, pct] of api ? [] : liveWindows(c)) {
+    const cls = paused?.window === name || (reserve && pct >= limit) ? ".bad" : reserve && pct >= limit - 15 ? ".warn" : "";
     const label = WINDOWS[name] || name;
     parts.push(el(`span.win${cls}`, {}, `${label} `, el("b", {}, `${pct} %`)));
     tips.push(`${label}: ${pct} % verbraucht${w.resets_at ? `, neu ab ${clock(w.resets_at)}` : ""}.`);
@@ -222,7 +230,7 @@ function renderControls() {
 function submit(text, { songWide = false } = {}) {
   const c = state.chat || {};
   text = (text ?? $("#chat-text").value).trim();
-  if (!text || c.busy || !c.available) return;
+  if (!text || c.busy || !c.available || pausedNow(c)) return; // keeps what was typed
   // a new song must not be mistaken for a change to the song that happens to be open;
   // "Schneller" & co. mean the whole song: a note clicked long ago must not go with it
   const fresh = /^neuer song\b/i.test(text);
@@ -258,7 +266,7 @@ function newSong() {
 export function initChat() {
   log = $("#chat-log");
   // percentages and a pause run out by themselves: look again now and then
-  setInterval(renderControls, 30_000);
+  setInterval(() => (renderControls(), emit("chat:tick")), 30_000);
 
   $("#chat-quick").replaceChildren(
     ...QUICK.map((q) =>

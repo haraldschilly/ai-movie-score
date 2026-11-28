@@ -30,6 +30,9 @@ LABELS = {
     "seven_day_opus": "Woche Opus",
     "seven_day_sonnet": "Woche Sonnet",
 }
+# how long a window lasts at most: a window reported without a reset time ends after that
+LENGTH = {"five_hour": 5 * 3600}
+WEEK = 7 * 86400
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 
@@ -55,14 +58,18 @@ def from_event(raw: dict[str, Any], now: float) -> dict[str, Any]:
     for name, w in windows.items():
         if name not in LABELS or not isinstance(w, dict):
             continue
+        status = w.get("status") if isinstance(w.get("status"), str) else None
         used = w.get("utilization")
         if type(used) not in (int, float):
-            continue
+            if status != "rejected":
+                continue
+            used = 1.0  # Anthropic's own limit reached, even if the event names no number
         resets = w.get("resetsAt")
         out[name] = {
             "used": max(0.0, float(used)),
-            "resets_at": int(resets) if type(resets) in (int, float) else None,
-            "status": w.get("status") if isinstance(w.get("status"), str) else None,
+            # never open-ended: without a reset time the window ends after its length at the latest
+            "resets_at": int(resets) if type(resets) in (int, float) else int(now + LENGTH.get(name, WEEK)),
+            "status": status,
         }
     return {"windows": out, "at": now}
 
@@ -74,19 +81,29 @@ def merge(old: dict[str, Any] | None, new: dict[str, Any]) -> dict[str, Any]:
     return {"windows": windows, "at": new.get("at") or (old or {}).get("at")}
 
 
+def percent(used: float) -> int:
+    """Whole percent, rounded half up: the same number the studio shows (JS Math.round)."""
+    return int(used * 100 + 0.5)
+
+
 def pause(limits: dict[str, Any] | None, reserve_pct: int, now: float) -> dict[str, Any] | None:
     """{"window", "until", "used"} if the chat should wait, else None.
 
     A window whose reset time has passed no longer counts (it started over). `rejected`
     (Anthropic's own limit) always pauses, even without a reserve."""
     worst = None
-    for name, w in ((limits or {}).get("windows") or {}).items():
+    windows = (limits or {}).get("windows") if isinstance(limits, dict) else None
+    for name, w in (windows if isinstance(windows, dict) else {}).items():
+        if not isinstance(w, dict) or type(w.get("used")) not in (int, float):
+            continue  # a hand-edited chat.json must not lock the chat
         until = w.get("resets_at")
-        if until is not None and until <= now:
+        if type(until) not in (int, float):
+            until = int((limits.get("at") or now) + LENGTH.get(name, WEEK))
+        if until <= now:
             continue
-        over = w.get("status") == "rejected" or (reserve_pct > 0 and w["used"] * 100 >= 100 - reserve_pct)
+        over = w.get("status") == "rejected" or (reserve_pct > 0 and percent(w["used"]) >= 100 - reserve_pct)
         # the window that frees up last decides how long the pause is
-        if over and (worst is None or (until or 0) > (worst["until"] or 0)):
+        if over and (worst is None or until > worst["until"]):
             worst = {"window": name, "until": until, "used": w["used"]}
     return worst
 
