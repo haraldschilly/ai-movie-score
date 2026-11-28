@@ -188,10 +188,12 @@ Die Regeln stehen in `chat.py` (`check_tool`, `bash_allowed`), `lysafe.py` und `
 ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Variante.
 
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neu“ beginnt ein frisches Gespräch,
-„Stopp“ unterbricht Claude. Modell wählbar über die Umgebungsvariable `STUDIO_MODEL`.
+„Stopp“ unterbricht Claude. Modell: standardmäßig Sonnet (`DEFAULT_MODEL` in `chat.py`), ein
+anderes über die Umgebungsvariable `STUDIO_MODEL` (z. B. `STUDIO_MODEL=opus uv run studio`).
 
 **Anmeldung:** Das SDK nutzt den vorhandenen Claude-Code-Login dieses Computers oder
-`ANTHROPIC_API_KEY`. Für den privaten Gebrauch reicht der Login. Wer das Studio an Schulen oder
+`ANTHROPIC_API_KEY`; ist der Key gesetzt, hat er Vorrang und jede Anfrage kostet API-Guthaben
+(siehe README, „Claude-Chat: Anmeldung und Kosten“). Für den privaten Gebrauch reicht der Login. Wer das Studio an Schulen oder
 andere weitergibt, prüft die Bedingungen von Anthropic für Produkte mit dem Agent SDK (dort wird
 in der Regel ein eigener API-Key verlangt). Ohne Anmeldung zeigt der Chat einen Hinweis, der
 Monitor funktioniert trotzdem (zusammen mit Claude Desktop).

@@ -43,6 +43,26 @@ macOS, `studio-starten.sh` für Linux) oder mit `uv run studio`.
 
 Mehr dazu: [docs/studio.md](docs/studio.md).
 
+### Claude-Chat: Anmeldung und Kosten
+
+Der Chat im Studio braucht Claude (über das Claude Agent SDK, das im Hintergrund Claude Code
+startet). Partitur, Code, Mischpult und Player funktionieren auch ohne.
+
+- **Mit Claude-Abo (Pro/Max):** Ist Claude Code auf dem Computer angemeldet, nutzt der Chat diesen
+  Login. Es kostet nichts extra, zählt aber gegen die Nutzungsgrenzen des Abos.
+- **Mit API-Key:** Ist die Umgebungsvariable `ANTHROPIC_API_KEY` gesetzt, hat sie **Vorrang vor
+  dem Abo**, und jede Nachricht kostet API-Guthaben. Wer das nicht will, startet das Studio ohne
+  diese Variable.
+- **Modell:** Standard ist **Sonnet**, das reicht zum Schreiben und Ändern von Songs und braucht
+  deutlich weniger als Opus. Ein anderes Modell: `STUDIO_MODEL=opus uv run studio`.
+- **Was eine Nachricht kostet:** Mit dem Schalter „Technik“ zeigt der Chat nach jeder Antwort
+  den Betrag, den das SDK meldet. Das ist der API-Preis derselben Anfrage, beim Abo nur ein
+  Richtwert. Eine kleine Änderung (z. B. „schneller“) braucht mehrere Schritte und lag im Test
+  mit Opus bei etwa 0,85 $, mit Sonnet deutlich darunter.
+- **Weitergeben:** Für den eigenen Gebrauch reicht der eigene Login. Wer das Studio für andere
+  einrichtet (Schule, Verein), prüft die Bedingungen von Anthropic für Produkte mit dem Agent
+  SDK; dort ist in der Regel ein eigener API-Key vorgesehen.
+
 ## Für Erwachsene: Einrichtung
 
 Einmal pro Computer, ca. 10 Minuten. Das meiste erledigt Claude beim ersten „Hallo“ selbst.

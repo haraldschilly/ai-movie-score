@@ -326,6 +326,15 @@ def tool_chip(name: str, data: dict[str, Any]) -> dict[str, str]:
 
 # --- Gespräch ------------------------------------------------------------------------
 
+
+# Sonnet is plenty for writing and fixing songs, and uses far less of the plan's limits
+# (or of the API budget) than the CLI's default model. STUDIO_MODEL=opus etc. overrides it.
+DEFAULT_MODEL = "sonnet"
+
+
+def model() -> str:
+    return os.environ.get("STUDIO_MODEL") or DEFAULT_MODEL
+
 class Chat:
     def __init__(self, studio: Any) -> None:
         self.studio = studio
@@ -347,7 +356,7 @@ class Chat:
             "busy": self.busy,
             "offline": self.offline_reason,
             "history": self.history[-80:],
-            "model": os.environ.get("STUDIO_MODEL") or "",
+            "model": model(),
         }
 
     def _publish_state(self) -> None:
@@ -398,7 +407,7 @@ class Chat:
             can_use_tool=can_use_tool,
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[gate_hook])]},
             resume=resume,
-            model=os.environ.get("STUDIO_MODEL") or None,
+            model=model(),
             max_turns=40,
         )
 
