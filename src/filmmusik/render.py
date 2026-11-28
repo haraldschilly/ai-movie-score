@@ -19,7 +19,6 @@ import contextlib
 import glob
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -167,7 +166,7 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
     #    bekommt genau die geprüften Bytes als Kopie, nicht die Datei, die sich inzwischen
     #    geändert haben könnte; unter Linux läuft es dazu in der Sandbox (sandbox.py).
     work = OUT / f".work-{name}"
-    shutil.rmtree(work, ignore_errors=True)
+    sandbox.clear(work)
     work.mkdir(parents=True)
     try:
         source = song.read_text(encoding="utf-8", errors="replace")
@@ -195,7 +194,7 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
                 if not sandbox.take(work / f"{name}{ext}", OUT / f"{name}{ext}", limit=5_000_000):
                     raise SongError("LilyPond hat keine gültige MIDI-Datei erzeugt.")
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        sandbox.clear(work)
     midi = next((OUT / f"{name}{e}" for e in (".midi", ".mid") if (OUT / f"{name}{e}").exists()), None)
     if not midi:
         raise SongError("Keine MIDI-Datei erzeugt. Fehlt `\\score { ... \\midi { } }`?")

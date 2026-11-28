@@ -178,3 +178,15 @@ def test_planted_links_do_not_reach_the_studio(tmp_path: Path, monkeypatch: pyte
     svg = work / "x" / "score.svg"
     assert not result["ok"]
     assert not svg.exists() or (not svg.is_symlink() and "geheim" not in svg.read_text(errors="replace"))
+
+
+def test_clear_removes_locked_leftovers(tmp_path: Path) -> None:
+    """Review of #13: a song made a chmod-000 folder in its work dir; the next run must not be blocked."""
+    work = tmp_path / ".work-x"
+    (work / "locked" / "deeper").mkdir(parents=True)
+    (work / "locked" / "deeper" / "f").write_text("x", encoding="utf-8")
+    os.chmod(work / "locked" / "deeper", 0)
+    os.chmod(work / "locked", 0)
+    sandbox.clear(work)
+    assert not work.exists()
+    sandbox.clear(work)  # nothing there: no error

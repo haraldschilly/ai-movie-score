@@ -107,6 +107,23 @@ def _probe() -> tuple[bool, str]:
     return True, f"aktiv ({bwrap})"
 
 
+def clear(folder: Path) -> None:
+    """Remove a work folder completely, even if the song made parts of it unreadable
+    (chmod 000), so a later run is never blocked by leftovers."""
+    if not folder.exists() and not folder.is_symlink():
+        return
+    if folder.is_symlink() or not folder.is_dir():
+        folder.unlink()
+        return
+    for root, dirs, _files in os.walk(folder):  # make every folder enterable before deleting
+        for d in dirs:
+            p = os.path.join(root, d)
+            if not os.path.islink(p):
+                os.chmod(p, 0o700)
+    os.chmod(folder, 0o700)
+    shutil.rmtree(folder)
+
+
 def take(src: Path, dest: Path, limit: int = 50_000_000) -> bool:
     """Move a result of a LilyPond run (sandboxed or not) to its place, safely.
 

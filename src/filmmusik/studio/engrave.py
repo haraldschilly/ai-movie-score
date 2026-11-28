@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import time
 from pathlib import Path
 
@@ -82,7 +81,7 @@ def engrave(song: Path) -> dict:
     name = song.stem
     dest = song_dir(name)
     tmp = STUDIO / f".tmp-{name}"
-    shutil.rmtree(tmp, ignore_errors=True)
+    sandbox.clear(tmp)
     tmp.mkdir(parents=True)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
@@ -91,7 +90,7 @@ def engrave(song: Path) -> dict:
         lysafe.check_source(source)
     except lysafe.UnsafeLy as e:
         # never hand this file to LilyPond; keep the last good score
-        shutil.rmtree(tmp, ignore_errors=True)
+        sandbox.clear(tmp)
         dest.mkdir(parents=True, exist_ok=True)
         result = {
             "name": name, "ok": False, "version": PREVIEW_VERSION,
@@ -137,7 +136,7 @@ def engrave(song: Path) -> dict:
                 (dest / f).unlink(missing_ok=True)
             warnings.append({"file": song.name, "line": 0, "col": 0,
                              "message": "Keine MIDI-Datei erzeugt. Fehlt `\\score { … \\midi { } }`?"})
-    shutil.rmtree(tmp, ignore_errors=True)
+    sandbox.clear(tmp)
 
     result = {
         "name": name,
