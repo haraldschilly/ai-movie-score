@@ -247,9 +247,12 @@ Die Regeln stehen in `chat.py` (`check_tool`), `actions.py` (`problem`), `lysafe
 `tests/test_server_local_only.py`; `uv run pytest` lässt alles laufen. Wer eine Regel lockert,
 ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Variante.
 
-Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neu“ beginnt ein frisches Gespräch,
-„Stopp“ unterbricht Claude. Modell: standardmäßig Opus (`DEFAULT_MODEL` in `chat.py`), ein
-anderes über die Umgebungsvariable `STUDIO_MODEL` (z. B. `STUDIO_MODEL=sonnet uv run studio`).
+Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neues Gespräch“ (rechter Arm) beginnt
+ein frisches Gespräch, „Stopp“ unterbricht Claude. Die blaue Pill „+ Neuer Song“ über der Songliste
+beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld; Nachrichten, die mit
+„Neuer Song“ anfangen, schicken den offenen Song nicht als Bezug mit. Modell: standardmäßig Opus
+(`DEFAULT_MODEL` in `chat.py`), ein anderes über die Umgebungsvariable `STUDIO_MODEL`
+(z. B. `STUDIO_MODEL=sonnet uv run studio`).
 
 **Anmeldung:** Das SDK nutzt den vorhandenen Claude-Code-Login dieses Computers oder
 `ANTHROPIC_API_KEY`; ist der Key gesetzt, hat er Vorrang und jede Anfrage kostet API-Guthaben
