@@ -189,6 +189,23 @@ abgekürzten Optionen mehr an). Bei `uv run check` nur `--no-download`, bei `git
 `--no-index` (liest beliebige Dateien), `--output`, `--ext-diff` und `--textconv` ausgeschlossen.
 Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch nicht in `{…,…}`.
 
+**Sandbox (nur Linux).** Ist `bubblewrap` installiert, startet `render` und die Vorschau LilyPond
+über `sandbox.py` in `bwrap`: kein Netz, keine Prozesse oder IPC nach außen, leere Umgebung (keine
+API-Keys, Meldungen immer englisch). Eingebunden wird nur, was LilyPond braucht (eine Positivliste):
+`/usr` und `/etc` nur lesbar, LilyPonds eigene Installation, bei der Vorschau `studio-settings.ly`,
+und als einziges beschreibbar der Arbeitsordner dieses Laufs. Home-Ordner, `/srv`, `/var`, `/opt`,
+`/run` und das Repo mit `.git` gibt es darin gar nicht. LilyPond bekommt die geprüften Bytes als
+Kopie in diesem Ordner (keine Lücke zwischen Prüfen und Lesen, auch ohne Sandbox). Zurück kommen nur
+die erwarteten Dateien (`<name>.pdf`, `.midi`, `.cropped.svg`), und nur als normale Datei:
+`sandbox.take()` öffnet ohne Links zu folgen und mit Größengrenze, ein untergeschobener Symlink
+(z. B. auf `~/.ssh/…`), eine FIFO oder eine Riesendatei gilt als fehlgeschlagener Lauf.
+Ubuntu erlaubt Benutzer-Namensräume nur dem installierten `/usr/bin/bwrap` (AppArmor-Profil); ein
+selbst entpacktes `bwrap` reicht dort nicht. Fehlt bubblewrap oder startet es nicht, läuft LilyPond
+ohne Sandbox weiter, `uv run check` und Technik → System zeigen das; ein fehlgeschlagener Test wird
+nicht gemerkt, der nächste Lauf versucht es wieder. Windows und macOS: keine Sandbox (keine
+Feature-Parität, siehe README). `tests/test_sandbox.py` prüft die Wände mit echten Prozessen, einem
+Song mit `#(system …)` und untergeschobenen Links; die CI installiert dafür bubblewrap.
+
 **Songs sind Programme.** In einer `.ly`-Datei startet `#(…)` oder `$…` Scheme-Code, und der kann
 Shell-Befehle ausführen. LilyPond hat seit 2.23.12 kein `-dsafe` mehr. Deshalb prüft
 `src/filmmusik/lysafe.py` jede Datei, bevor LilyPond sie sieht, in `uv run render` und in der
@@ -328,7 +345,8 @@ Browser durchgesehen (siehe unten).
 - Es läuft immer nur ein Chat-Gespräch; zwei Browser-Tabs sehen dasselbe Gespräch.
 - Die Kindersicherung ist eine Positivliste für Werkzeuge. Inhaltlich prüft sie nur, dass ein Song
   keinen Code ausführt (`lysafe.py`); was musikalisch drinsteht, regeln AGENTS.md und Claude selbst.
-  `lysafe.py` ist eine Prüfung, keine Sandbox (Sandbox und Prüf-/Lese-Lücke: siehe Issues).
+  `lysafe.py` ist eine Prüfung, keine Sandbox. Unter Linux läuft LilyPond zusätzlich in bubblewrap
+  (`src/filmmusik/sandbox.py`); unter Windows und macOS gibt es keine Sandbox.
 
 ## Bewusst nicht in v1
 

@@ -14,11 +14,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import time
 from pathlib import Path
 
-from .. import lysafe
+from .. import lysafe, sandbox
 from ..render import run
 from ..tools import OUT, lilypond_exe, rel
 from . import midi
@@ -82,15 +81,16 @@ def engrave(song: Path) -> dict:
     name = song.stem
     dest = song_dir(name)
     tmp = STUDIO / f".tmp-{name}"
-    shutil.rmtree(tmp, ignore_errors=True)
+    sandbox.clear(tmp)
     tmp.mkdir(parents=True)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
+    source = song.read_text(encoding="utf-8", errors="replace")
     try:
-        lysafe.check_file(song)
+        lysafe.check_source(source)
     except lysafe.UnsafeLy as e:
         # never hand this file to LilyPond; keep the last good score
-        shutil.rmtree(tmp, ignore_errors=True)
+        sandbox.clear(tmp)
         dest.mkdir(parents=True, exist_ok=True)
         result = {
             "name": name, "ok": False, "version": PREVIEW_VERSION,
@@ -101,25 +101,32 @@ def engrave(song: Path) -> dict:
         write_json(dest / "engrave.json", result)
         return result
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
+    # LilyPond gets exactly the checked bytes (a copy in the job folder, not the song file that
+    # may have changed since) and runs in the sandbox where there is one (Linux, sandbox.py)
+    copy = tmp / song.name
+    copy.write_text(source, encoding="utf-8")
     r = run(
-        [lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
-         f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(song)],
+        sandbox.wrap([lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
+                      f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(copy)],
+                     writable=tmp, readable=[SETTINGS]),
         check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
     )
     log = "\n".join(line for line in (r.stderr or "").splitlines() if not any(n in line for n in NOISE))
+    log = log.replace(rel(copy), rel(song)).replace(copy.as_posix(), rel(song))
     errors, warnings = diagnostics(log)
     svg = tmp / f"{name}.cropped.svg"
-    mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid") if (tmp / f"{name}{e}").exists()), None)
-    ok = r.returncode == 0 and svg.exists()
-    if not ok and not errors:
-        errors.append({"file": song.name, "line": 0, "col": 0,
-                       "message": log.strip().splitlines()[-1] if log.strip() else "LilyPond-Fehler"})
-
+    mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid")
+                if (tmp / f"{name}{e}").exists() or (tmp / f"{name}{e}").is_symlink()), None)
     dest.mkdir(parents=True, exist_ok=True)
+    # only regular files come out of the job folder (no links or FIFOs the song may have left)
+    ok = r.returncode == 0 and sandbox.take(svg, dest / "score.svg")
+    if not ok and not errors:
+        last = log.strip().splitlines()[-1] if log.strip() else "LilyPond-Fehler"
+        errors.append({"file": song.name, "line": 0, "col": 0,
+                       "message": last if r.returncode else "Keine gültige Partitur erzeugt."})
+
     if ok:
-        svg.replace(dest / "score.svg")
-        if mid:
-            mid.replace(dest / "score.midi")
+        if mid and sandbox.take(mid, dest / "score.midi", limit=5_000_000):
             try:
                 write_json(dest / "notes.json", midi.read(dest / "score.midi"))
             except (ValueError, IndexError) as e:
@@ -129,7 +136,7 @@ def engrave(song: Path) -> dict:
                 (dest / f).unlink(missing_ok=True)
             warnings.append({"file": song.name, "line": 0, "col": 0,
                              "message": "Keine MIDI-Datei erzeugt. Fehlt `\\score { … \\midi { } }`?"})
-    shutil.rmtree(tmp, ignore_errors=True)
+    sandbox.clear(tmp)
 
     result = {
         "name": name,
