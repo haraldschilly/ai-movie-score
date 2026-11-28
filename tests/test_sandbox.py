@@ -116,12 +116,12 @@ def test_lilypond_runs_inside_and_scheme_cannot_get_out(work: Path) -> None:
 
 
 @needs_sandbox
-def test_engrave_uses_the_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_engrave_uses_the_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: Path) -> None:
     from filmmusik.studio import engrave
 
-    monkeypatch.setattr(engrave, "STUDIO", OUT / ".sandbox-test")
+    monkeypatch.setattr(engrave, "STUDIO", work)
     song = tmp_path / "klein.ly"
     song.write_text('\\version "2.24.0"\n\\score { { c\'4 d\' e\'2 } \\layout { } \\midi { } }\n', encoding="utf-8")
     result = engrave.engrave(song)
     assert result["ok"], result["errors"]
-    assert os.path.exists(OUT / ".sandbox-test" / "klein" / "score.svg")
+    assert os.path.exists(work / "klein" / "score.svg")
