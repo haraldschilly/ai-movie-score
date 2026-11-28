@@ -23,6 +23,9 @@ ALLOWED: list[tuple[str, dict[str, Any]]] = [
     ("Glob", {"pattern": "**/*.md"}),
     ("Grep", {"pattern": "tempo", "glob": "*.ly"}),
     ("Grep", {"pattern": "/etc/passwd"}),  # a regex, not a path
+    ("Grep", {"pattern": "tempo", "glob": "songs/*.ly"}),
+    ("Glob", {"pattern": "AGENTS.md"}),
+    ("Glob", {"pattern": "docs/*.md"}),
     ("Write", {"file_path": "songs/neu.ly", "content": '\\version "2.24.0"\n{ c\'1 }'}),
     ("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120", "new_string": "4 = 132"}),
     # #7: a fragment that ends inside a string is fine, the whole file is checked
@@ -73,6 +76,15 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     ("Read", {"file_path": ".GIT/config"}),  # case-insensitive file systems (macOS)
     ("Grep", {"pattern": "token", "path": ".Git"}),
     ("Glob", {"pattern": ".GIT/*"}),
+    # third review: rg puts the user's glob after its own !.git, so a wildcard glob wins
+    ("Grep", {"pattern": "url", "glob": "*"}),
+    ("Grep", {"pattern": "url", "glob": "**"}),
+    ("Grep", {"pattern": "url", "glob": "**/*"}),
+    ("Grep", {"pattern": "url", "glob": "{.gi?,config}"}),
+    ("Grep", {"pattern": "url", "glob": ".*/config"}),
+    ("Glob", {"pattern": "**/*"}),
+    ("Glob", {"pattern": "*"}),
+    ("Write", {"file_path": "songs/x\n.ly", "content": "{ c'1 }"}),  # newline in a song name
     # studio tools: only real songs, revisions git cannot read as options
     (S + "render_song", {"song": "../x"}),
     (S + "render_song", {"song": "/etc/passwd"}),

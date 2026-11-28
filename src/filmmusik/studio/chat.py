@@ -116,16 +116,17 @@ def _song_file(path: str | None) -> Path | None:
     return None
 
 
+# file patterns for Glob/Grep: an allowlist of plain forms (songs/*.ly, **/*.md, *.ly, AGENTS.md).
+# ripgrep lets a later positive glob override its own !.git, and `*`, `**` or {…} can match
+# dot folders; these forms cannot reach .git, leave the repo or name an absolute path.
+_SAFE_GLOB = re.compile(r"(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*(?:\*\*/)?[A-Za-z0-9_-]*\*?[A-Za-z0-9_-]*\.[A-Za-z0-9]+")
+
+
 def _pattern_ok(pattern: Any) -> bool:
-    """Glob patterns must stay relative and inside the search folder."""
     if pattern is None:
         return True
-    s = str(pattern).replace("\\", "/")
-    for part in re.split(r"[{},]", s):  # braces: {/etc/*,x} must not sneak an absolute path in
-        part = part.strip()
-        if part.startswith(("/", "~")) or re.match(r"^[A-Za-z]:", part) or ".." in part.split("/"):
-            return False
-    return True
+    s = str(pattern)
+    return bool(_SAFE_GLOB.fullmatch(s)) and ".." not in s.split("/")
 
 
 def _edited_text(name: str, data: dict[str, Any], path: Path) -> str | None:
@@ -199,9 +200,10 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
         path = data.get("path")
         globs = [data.get("pattern")] if name == "Glob" else [data.get("glob")]
         inside = None if path is None else _inside(path, ROOT)
-        ok = ((path is None or (inside and not _private(inside))) and all(_pattern_ok(g) for g in globs)
-              and not any(".git" in str(g or "").casefold().replace("\\", "/").split("/") for g in globs))
-        return None if ok else "Im Studio darfst du nur im Repo suchen."
+        if not all(_pattern_ok(g) for g in globs):
+            return "Suchmuster im Studio nur in einfacher Form: *.ly, songs/*.ly, **/*.md oder ein Dateiname."
+        ok = path is None or (inside and not _private(inside))
+        return None if ok else "Im Studio darfst du nur im Repo suchen (nicht im Git-Ordner)."
     if name in ("Write", "Edit", "MultiEdit"):
         if not _song_file(data.get("file_path")):
             return "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
