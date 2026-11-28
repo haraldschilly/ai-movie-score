@@ -2,6 +2,7 @@
 // the studio did: LilyPond's log for the preview, the master log, the system check and
 // Claude's last turn (with every refused or failed tool call and the reason).
 
+import { clock, liveWindows, modelLabel, pausedNow, WINDOWS } from "./chat.js";
 import { api, currentSong, on, songUrl, state } from "./core.js";
 import { blip } from "./sfx.js";
 import { $, el, upper } from "./ui.js";
@@ -70,7 +71,17 @@ function claudeTab() {
   const odd = tools.filter((e) => e.status === "blocked" || e.status === "error").slice(-12).reverse();
   const out = [
     row("Verfügbar", c.available ? (c.offline ? `nein · ${c.offline}` : "ja") : "nein", c.available ? "" : "bad"),
-    row("Modell", c.model || "--"),
+    row("Modell", c.model_name ? `${modelLabel(c)} (${c.model_name})` : c.model || "--"),
+    row("Anmeldung", c.api_key ? `API-Key${c.key_source && c.key_source !== "none" ? ` (${c.key_source})` : ""}`
+      : c.key_source === "none" ? "Claude-Abo" : "--"),
+    ...(c.api_key ? [] : liveWindows(c)).map(([name, w, pct]) => {
+      const over = pausedNow(c)?.window === name || (c.reserve && pct >= 100 - c.reserve);
+      const reset = w.resets_at ? ` · neu ab ${clock(w.resets_at)}` : "";
+      return row(`Kontingent ${WINDOWS[name] || name}`, `${pct} % verbraucht${reset}`, over ? "bad" : "");
+    }),
+    row("Reserve", c.reserve ? `${c.reserve} % · Pause ab ${100 - c.reserve} % (STUDIO_RESERVE)` : "aus (STUDIO_RESERVE=0)"),
+    row("Stand", c.limits?.at ? new Date(c.limits.at * 1000).toLocaleString("de-DE") : "noch keine Meldung"),
+    ...(pausedNow(c) ? [row("Pause", "ja, bis das Fenster neu beginnt", "bad")] : []),
     row("Letzte Runde", lastTurn
       ? `${lastTurn.seconds ?? "--"} s · ${lastTurn.turns ?? "--"} Schritte · ${lastTurn.cost != null ? lastTurn.cost.toFixed(3) + " $ (API-Preis)" : "--"}`
       : "--"),
@@ -140,6 +151,7 @@ export function initTechnik() {
   });
   on("ws:master_done", () => tab === "master" && render());
   on("ws:chat_state", () => tab === "claude" && render());
+  on("chat:tick", () => tab === "claude" && render()); // a pause or a window may have run out
   on("ws:chat_tool", (m) => {
     const h = state.chat?.history;
     if (h) {

@@ -21,6 +21,7 @@ let log;
 let live = null;        // the bubble that is filling right now
 let liveText = "";
 let context = null;     // {kind, label, loc} from the score / code
+let pauseBlink = 0;     // timer: PAUSE blinks briefly when someone sends during a pause
 let mixContext = null;  // text from the mixer
 
 // --- tiny, safe markdown: **bold**, `code`, line breaks, "- " lists ---------------
@@ -153,19 +154,75 @@ function renderContext() {
   box.replaceChildren(...chips);
 }
 
+// --- model and Claude quota (limits.py) ------------------------------------------------
+export const WINDOWS = { five_hour: "5 Std", seven_day: "Woche" }; // the same two as limits.py
+export const clock = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+/** "claude-opus-5-5" -> "Opus 5.5" (a date suffix is dropped); before the first answer the
+ *  alias from STUDIO_MODEL ("opus"). */
+export function modelLabel(c) {
+  const m = /claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(c.model_name || "");
+  const name = m ? `${m[1]} ${m[2]}${m[3] ? "." + m[3] : ""}` : c.model || "--";
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Windows that still count (their reset time is ahead), as [name, window, whole percent]. */
+export function liveWindows(c) {
+  const now = Date.now() / 1000;
+  return Object.entries(c.limits?.windows || {})
+    .filter(([name, w]) => name in WINDOWS && typeof w?.used === "number" && !(w.resets_at && w.resets_at <= now))
+    .map(([name, w]) => [name, w, Math.round(w.used * 100)]); // same rounding as limits.percent()
+}
+
+/** The pause the server reported (reserve reached), unless its window has started over by now. */
+export function pausedNow(c) {
+  const p = c.paused;
+  return p && !(p.until && p.until * 1000 <= Date.now()) ? p : null;
+}
+
+function renderMeter(c) {
+  const reserve = c.reserve ?? 0;
+  const limit = 100 - reserve;
+  const parts = [el("span.model", {}, modelLabel(c))];
+  const tips = [`Modell: ${c.model_name || c.model || "unbekannt"}.`];
+  const api = Boolean(c.api_key);
+  const paused = pausedNow(c);
+  if (api) {
+    parts.push(el("span", {}, "API-Key"));
+    tips.push("Mit API-Key kostet jede Anfrage Guthaben; ein Abo-Kontingent gibt es dann nicht.");
+  }
+  for (const [name, w, pct] of api ? [] : liveWindows(c)) {
+    const cls = paused?.window === name || (reserve && pct >= limit) ? ".bad" : reserve && pct >= limit - 15 ? ".warn" : "";
+    const label = WINDOWS[name] || name;
+    parts.push(el(`span.win${cls}`, {}, `${label} `, el("b", {}, `${pct} %`)));
+    tips.push(`${label}: ${pct} % verbraucht${w.resets_at ? `, neu ab ${clock(w.resets_at)}` : ""}.`);
+  }
+  tips.push(reserve
+    ? `Ab ${limit} % macht der Chat Pause, damit für die Erwachsenen etwas übrig bleibt (STUDIO_RESERVE=${reserve}).`
+    : "Keine Reserve eingestellt (STUDIO_RESERVE=0).");
+  if (c.limits?.at) tips.push(`Stand: ${clock(c.limits.at)}.`);
+  const box = $("#chat-meter");
+  box.replaceChildren(...parts);
+  box.dataset.tip = tips.join(" ");
+}
+
 function renderControls() {
   const c = state.chat || {};
   const online = state.connected && c.available;
+  const paused = pausedNow(c);
+  const blocked = !online || c.busy || Boolean(paused);
   const text = $("#chat-text");
   text.disabled = !online;
-  text.placeholder = !online ? "Kommunikation nicht verbunden" : c.busy ? "Claude arbeitet …" : "Nachricht an Claude";
-  $("#chat-send").setAttribute("aria-disabled", String(!online || c.busy));
+  text.placeholder = !online ? "Kommunikation nicht verbunden" : c.busy ? "Claude arbeitet …"
+    : paused ? `Claude macht Pause${paused.until ? ` bis ${clock(paused.until)}` : ""}` : "Nachricht an Claude";
+  $("#chat-send").setAttribute("aria-disabled", String(blocked));
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
-  $("#btn-newsong").setAttribute("aria-disabled", String(!online || c.busy));
-  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(!online || c.busy));
+  $("#btn-newsong").setAttribute("aria-disabled", String(blocked));
+  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked));
+  renderMeter(c);
   const st = $("#chat-state");
-  st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : "BEREIT";
+  st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : paused ? "PAUSE" : "BEREIT";
   st.classList.toggle("blink", Boolean(c.busy));
   $("#arm-link").textContent = state.connected ? (c.busy ? "Sende" : "Link 1") : "Link 0";
   document.body.classList.toggle("chat-busy", Boolean(c.busy));
@@ -174,6 +231,15 @@ function renderControls() {
 function submit(text, { songWide = false } = {}) {
   const c = state.chat || {};
   text = (text ?? $("#chat-text").value).trim();
+  if (pausedNow(c)) {
+    // keeps what was typed; the status says why nothing happens
+    blip("alert");
+    const st = $("#chat-state");
+    st.classList.add("blink");
+    clearTimeout(pauseBlink);
+    pauseBlink = setTimeout(() => st.classList.toggle("blink", Boolean(state.chat?.busy)), 1800);
+    return;
+  }
   if (!text || c.busy || !c.available) return;
   // a new song must not be mistaken for a change to the song that happens to be open;
   // "Schneller" & co. mean the whole song: a note clicked long ago must not go with it
@@ -198,7 +264,7 @@ function draft(text, focusEnd = true) {
 // "Neuer Song": fresh conversation (Claude forgets the old song), then a prefilled prompt
 function newSong() {
   const c = state.chat || {};
-  if (!state.connected || !c.available || c.busy) return;
+  if (!state.connected || !c.available || c.busy || pausedNow(c)) return;
   blip("select");
   if (c.history?.length) send({ type: "chat.reset" });
   context = null;
@@ -209,6 +275,8 @@ function newSong() {
 
 export function initChat() {
   log = $("#chat-log");
+  // percentages and a pause run out by themselves: look again now and then
+  setInterval(() => (renderControls(), emit("chat:tick")), 30_000);
 
   $("#chat-quick").replaceChildren(
     ...QUICK.map((q) =>

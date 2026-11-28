@@ -239,6 +239,13 @@
 .chat-welcome p { margin: 0 0 8px; }
 .chat-welcome .hint { color: var(--c3); font-size: 16px; }
 #chat-state.blink { animation: blink 0.9s steps(2, start) infinite; }
+/* Modell und Claude-Kontingent, klein unter dem Kopf */
+.chat-meter { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px; margin: -4px 0 6px;
+  font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); min-height: 14px; }
+.chat-meter .model { color: var(--c3); }
+.chat-meter .win b { font-weight: 500; color: var(--c1); }
+.chat-meter .win.warn b { color: var(--c5); }
+.chat-meter .win.bad, .chat-meter .win.bad b { color: var(--alert); }
 .chat-context .chip { height: 24px; font-size: 12px; }
 .chat-context .chip.song { --cc: var(--c4); }
 .chat-context .chip.ctx { --cc: var(--c2); }

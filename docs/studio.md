@@ -255,6 +255,17 @@ beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Einga
 (`DEFAULT_MODEL` in `chat.py`), ein anderes über die Umgebungsvariable `STUDIO_MODEL`
 (z. B. `STUDIO_MODEL=sonnet uv run studio`).
 
+**Kontingent:** Mit Claude-Abo meldet das SDK nach einer Anfrage ein `RateLimitEvent`; im Rohfeld
+`unifiedWindows` steht der Verbrauch des 5-Stunden- und des Wochenfensters (0–1) mit dem Zeitpunkt,
+an dem es neu beginnt. Das Studio zeigt beides unter dem Kopf „Gespräch“ (Tooltip: Rücksetzzeiten,
+Stand) und ausführlich unter Technik → Claude. Ist ein Fenster zu `100 − STUDIO_RESERVE` Prozent
+verbraucht (Standard 25 → ab 75 %), nimmt der Chat keine neuen Nachrichten an, bis das Fenster neu
+beginnt; eine laufende Antwort wird nicht abgebrochen. Das Event kommt nur nach der ersten Anfrage
+einer Sitzung und bei Änderungen: Ist der Stand älter als 10 Minuten, verbindet sich der Chat vor
+der nächsten Runde neu (gleiche Sitzung). Der Stand liegt mit in `chat.json`, damit die Pause auch
+einen Neustart übersteht. Mit API-Key gibt es keine Fenster, dann steht dort nur „API-Key“.
+Code: `studio/limits.py`, Tests: `tests/test_chat_limits.py`.
+
 **Anmeldung:** Das SDK nutzt den vorhandenen Claude-Code-Login dieses Computers oder
 `ANTHROPIC_API_KEY`; ist der Key gesetzt, hat er Vorrang und jede Anfrage kostet API-Guthaben
 (siehe README, „Claude-Chat: Anmeldung und Kosten“). Für den privaten Gebrauch reicht der Login. Wer das Studio an Schulen oder

@@ -55,6 +55,12 @@ startet). Partitur, Code, Mischpult und Player funktionieren auch ohne.
 
 - **Mit Claude-Abo (Pro/Max):** Ist Claude Code auf dem Computer angemeldet, nutzt der Chat diesen
   Login. Es kostet nichts extra, zählt aber gegen die Nutzungsgrenzen des Abos.
+- **Kontingent und Reserve:** Unter „Gespräch“ zeigt das Studio klein das Modell und wie viel
+  vom 5-Stunden- und vom Wochenlimit des Abos schon verbraucht ist (gilt für das ganze Konto,
+  also auch für Claude Code und claude.ai). Ab **75 %** eines der beiden macht der Chat Pause, bis
+  das Fenster neu beginnt, damit für die Erwachsenen etwas übrig bleibt. Die Reserve stellt man
+  mit `STUDIO_RESERVE` ein: `STUDIO_RESERVE=40 uv run studio` pausiert schon ab 60 %,
+  `STUDIO_RESERVE=0` nur an der echten Grenze von Anthropic.
 - **Mit API-Key:** Ist die Umgebungsvariable `ANTHROPIC_API_KEY` gesetzt, hat sie **Vorrang vor
   dem Abo**, und jede Nachricht kostet API-Guthaben. Wer das nicht will, startet das Studio ohne
   diese Variable.
