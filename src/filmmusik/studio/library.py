@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from .. import sandbox
 from ..tools import OUT, SONGS, ToolError, ffmpeg_exe, fluidsynth_exe, lilypond_exe, rel, soundfont
 from . import songs
 from .engrave import read_json, song_dir
@@ -129,4 +130,6 @@ def system_status(auto: bool = False) -> dict:
             out[key] = {"label": label, "ok": True, "detail": str(fn())}
         except ToolError as e:
             out[key] = {"label": label, "ok": False, "detail": str(e)}
+    active, text = sandbox.status()  # optional: no LED, shown under Technik > System
+    out["sandbox"] = {"label": "Sandbox", "ok": active, "detail": text, "optional": True}
     return out

@@ -363,7 +363,8 @@ class Chat:
 
     # -- SDK client ------------------------------------------------------------------------
     def _options(self, resume: str | None) -> ClaudeAgentOptions:
-        status = ", ".join(f"{v['label']} {'ok' if v['ok'] else 'FEHLT'}" for v in self.studio.status.values())
+        status = ", ".join(f"{v['label']} {'ok' if v['ok'] else 'FEHLT'}" for v in self.studio.status.values()
+                           if not v.get("optional"))
         songs = ", ".join(p.stem for p in library.all_songs()) or "keine"
         append = f"{STUDIO_HINWEIS}\n\nSystemstatus: {status or 'unbekannt'}.\nSongs: {songs}."
 

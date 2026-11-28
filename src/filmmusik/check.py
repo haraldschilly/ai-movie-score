@@ -15,6 +15,7 @@ import platform
 import sys
 import urllib.request
 
+from . import sandbox
 from .tools import (
     OUT,
     SONGS,
@@ -62,6 +63,11 @@ def main() -> None:
         except ToolError as e:
             ok = False
             print(f"[FEHLT] {name}: {e}")
+
+    # not required: without it LilyPond runs with the song check only (and that is the case
+    # on Windows and macOS anyway)
+    active, text = sandbox.status()
+    print(f"[{'OK' if active else 'HINWEIS'}]{' ' * (4 if active else 1)}Sandbox (Linux): {text}")
 
     songs = sorted(SONGS.glob("*.ly"))
     print(f"\nSongs in {rel(SONGS)}/: " + (", ".join(s.stem for s in songs) or "noch keine"))
