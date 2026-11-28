@@ -34,9 +34,9 @@ melodie = \relative c'' {
   a4 d8 e f4 g a |
   c2. b4 a |
   d,4\f f8 g a4 g f |               % ab hier lauter (f = forte)
-  e4. c8 d2 r4 |
-  a'4 g8 f e4 d c |
-  d2. r2 |
+  e8 c d e f g a b c d |            % Lauf: die Tonleiter rennt nach oben …
+  e8 d c b a g f e d c |            % … und purzelt wieder runter
+  \tuplet 3/2 { d8 e f } a8 f d2 r4 |  % kleiner Schnörkel, dann Luft holen
   f4\mp e8 d c4 a b |
   d1 ~ d4 |                         % Schluss auf d, dem „Heimat-Ton“
 }
@@ -47,7 +47,10 @@ begleitung = \fixed c {
   \global
   \clef bass
   d4\mp <a c' f'>4 r8 <a c' f'>8 g,4 <f b e'>4 |
-  \repeat unfold 10 { d4 <a c' f'>4 r8 <a c' f'>8 g,4 <f b e'>4 | }
+  \repeat unfold 6 { d4 <a c' f'>4 r8 <a c' f'>8 g,4 <f b e'>4 | }
+  % Takt 8–10: mehr Bewegung, die Akkorde hüpfen doppelt so oft
+  \repeat unfold 3 { d4 <a c' f'>8 <a c' f'>8 r8 <a c' f'>8 g,4 <f b e'>8 <f b e'>8 | }
+  d4 <a c' f'>4 r8 <a c' f'>8 g,4 <f b e'>4 |
   <d, a c' f'>1 ~ <d, a c' f'>4 |
 }
 
