@@ -3,8 +3,8 @@
 % =====================================================================
 %  SCHNEEFALL – leiser Schnee in einer Winterlandschaft
 %  Stimmung: still, glitzernd, ein bisschen verträumt
-%  Tonart: D-Dur, Tempo: 96 Schläge pro Minute, 4/4-Takt
-%  Länge: 20 s × 96 / 60 / 4 = 8 Takte
+%  Tonart: D-Dur, Tempo: 88 Schläge pro Minute, 4/4-Takt
+%  Länge: 8 Takte × 4 Schläge × 60 / 88 = ca. 22 Sekunden
 % =====================================================================
 
 \header {
@@ -16,7 +16,7 @@
 global = {
   \key d \major
   \time 4/4
-  \tempo "Leise rieselnd" 4 = 96     % Zahl größer = schneller
+  \tempo "Leise rieselnd" 4 = 88    % Zahl größer = schneller
 }
 
 % --- Akkorde (nur zum Lesen über den Noten, klingen nicht)
@@ -66,12 +66,13 @@ flaeche = \fixed c {
 }
 
 % --- Schlagzeug: ganz leise Hi-Hat (hh), Sidestick (ss) und Triangel (tri)
+% Swing: "\tuplet 3/2 { hh4 hh8 }" = langer Ton, kurzer Ton – das wiegt hin und her
 schlagzeug = \drummode {
-  hh8\pp hh16 hh hh8 hh hh8 hh16 hh hh8 hh |   % zwei Takte nur Hi-Hat, wie Flocken
-  hh8 hh16 hh hh8 hh hh8 hh16 hh hh8 tri |
-  << { hh8\p hh16 hh hh8 hh hh8 hh16 hh hh8 hh } \\ { bd4 r ss r } >> |
+  hh4\pp \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { hh4 hh8 } |   % zwei Takte nur Hi-Hat
+  hh4 \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { r4 tri8 } |
+  << { hh4\p \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { hh4 hh8 } } \\ { bd2 ss2 } >> |
   \repeat unfold 4 {
-    << { hh8 hh16 hh hh8 hh hh8 hh16 hh hh8 hh } \\ { bd4 r ss r } >> |
+    << { hh4 \tuplet 3/2 { hh4 hh8 } hh4 \tuplet 3/2 { hh4 hh8 } } \\ { bd2 ss2 } >> |
   }
   << { tri2\pp r2 } \\ { bd2 r2 } >> |          % Schluss: nur noch die Triangel
 }
