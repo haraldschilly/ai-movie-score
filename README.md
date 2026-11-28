@@ -83,6 +83,17 @@ Einmal pro Computer, ca. 10 Minuten. Das meiste erledigt Claude beim ersten „H
 4. Nur auf **macOS** und **Linux** muss FluidSynth mit Admin-Rechten installiert werden:
    - macOS: Homebrew (https://brew.sh), dann `brew install fluid-synth`
    - Linux: `sudo apt install fluidsynth`
+5. Nur **Linux**, empfohlen: `sudo apt install bubblewrap`. Dann läuft LilyPond in einer Sandbox
+   (siehe unten). `uv run check` zeigt in der Zeile „Sandbox“, ob sie aktiv ist.
+
+> [!WARNING]
+> **Windows und macOS: keine Sandbox.** Eine `.ly`-Datei ist ein kleines Programm: LilyPond kann
+> darin Code ausführen. Vor jedem Rendern prüft das Projekt jeden Song und lehnt alles ab, was Code
+> starten oder Dateien woanders schreiben könnte (`lysafe.py`). Unter **Linux** läuft LilyPond
+> zusätzlich in einer Sandbox (bubblewrap): ohne Netz, ohne Zugriff auf den Home-Ordner, schreiben
+> darf es nur in den Ausgabeordner. Unter **Windows und macOS gibt es diese zweite Schutzschicht
+> nicht**, dort schützt nur die Song-Prüfung. Songs aus fremden Quellen (Internet, Freunde) deshalb
+> erst ansehen oder auf einem Linux-Rechner rendern.
 
 Selbst prüfen oder ohne Claude rendern (in einem Terminal im Repo-Ordner):
 

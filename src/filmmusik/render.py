@@ -19,13 +19,15 @@ import contextlib
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from .lysafe import UnsafeLy, check_file
+from . import sandbox
+from .lysafe import UnsafeLy, check_source
 from .tools import (
     OUT,
     ROOT,
@@ -161,19 +163,35 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
     name = song.stem
     base = f"output/{name}"
 
-    # 0) Sicherheit: kein Scheme-Code, kein \include (LilyPond hat kein -dsafe mehr)
+    # 0) Sicherheit: kein Scheme-Code, kein \include (LilyPond hat kein -dsafe mehr). LilyPond
+    #    bekommt genau die geprüften Bytes als Kopie, nicht die Datei, die sich inzwischen
+    #    geändert haben könnte; unter Linux läuft es dazu in der Sandbox (sandbox.py).
+    work = OUT / f".work-{name}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
     try:
-        check_file(song)
-    except UnsafeLy as e:
-        raise SongError(f"{rel(song)}: {e}") from None
+        source = song.read_text(encoding="utf-8", errors="replace")
+        try:
+            check_source(source)
+        except UnsafeLy as e:
+            raise SongError(f"{rel(song)}: {e}") from None
+        copy = work / song.name
+        copy.write_text(source, encoding="utf-8")
 
-    # 1) Noten (PDF) + MIDI
-    r = run([lilypond_exe(), *LILYPOND_PDF, "--loglevel=WARN", "-o", base, song], check=False,
-            capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if r.stderr.strip():
-        print(r.stderr.strip())
-    if r.returncode:
-        raise SongError("LilyPond-Fehler (siehe oben: Dateiname:Zeile:Spalte)")
+        # 1) Noten (PDF) + MIDI
+        r = run(sandbox.wrap([lilypond_exe(), *LILYPOND_PDF, "--loglevel=WARN", "-o", rel(work / name), rel(copy)],
+                             writable=work),
+                check=False, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        log = r.stderr.replace(rel(copy), rel(song)).replace(copy.as_posix(), rel(song)).strip()
+        if log:
+            print(log)
+        if r.returncode:
+            raise SongError("LilyPond-Fehler (siehe oben: Dateiname:Zeile:Spalte)")
+        for f in work.iterdir():
+            if f.suffix in (".pdf", ".midi", ".mid"):
+                f.replace(OUT / f.name)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     midi = next((OUT / f"{name}{e}" for e in (".midi", ".mid") if (OUT / f"{name}{e}").exists()), None)
     if not midi:
         raise SongError("Keine MIDI-Datei erzeugt. Fehlt `\\score { ... \\midi { } }`?")

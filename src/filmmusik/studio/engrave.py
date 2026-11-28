@@ -18,7 +18,7 @@ import shutil
 import time
 from pathlib import Path
 
-from .. import lysafe
+from .. import lysafe, sandbox
 from ..render import run
 from ..tools import OUT, lilypond_exe, rel
 from . import midi
@@ -86,8 +86,9 @@ def engrave(song: Path) -> dict:
     tmp.mkdir(parents=True)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
+    source = song.read_text(encoding="utf-8", errors="replace")
     try:
-        lysafe.check_file(song)
+        lysafe.check_source(source)
     except lysafe.UnsafeLy as e:
         # never hand this file to LilyPond; keep the last good score
         shutil.rmtree(tmp, ignore_errors=True)
@@ -101,12 +102,18 @@ def engrave(song: Path) -> dict:
         write_json(dest / "engrave.json", result)
         return result
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
+    # LilyPond gets exactly the checked bytes (a copy in the job folder, not the song file that
+    # may have changed since) and runs in the sandbox where there is one (Linux, sandbox.py)
+    copy = tmp / song.name
+    copy.write_text(source, encoding="utf-8")
     r = run(
-        [lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
-         f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(song)],
+        sandbox.wrap([lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
+                      f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(copy)],
+                     writable=tmp),
         check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
     )
     log = "\n".join(line for line in (r.stderr or "").splitlines() if not any(n in line for n in NOISE))
+    log = log.replace(rel(copy), rel(song)).replace(copy.as_posix(), rel(song))
     errors, warnings = diagnostics(log)
     svg = tmp / f"{name}.cropped.svg"
     mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid") if (tmp / f"{name}{e}").exists()), None)

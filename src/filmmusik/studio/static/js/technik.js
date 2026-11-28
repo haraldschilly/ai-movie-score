@@ -58,7 +58,8 @@ function masterTab() {
 
 function systemTab() {
   const st = state.status || {};
-  const out = Object.values(st).map((v) => row(v.label, `${v.ok ? "ok" : "FEHLT"} · ${v.detail}`, v.ok ? "" : "bad"));
+  const out = Object.values(st).map((v) =>
+    row(v.label, `${v.ok ? "ok" : v.optional ? "Hinweis" : "FEHLT"} · ${v.detail}`, v.ok ? "" : v.optional ? "warn" : "bad"));
   out.push(row("Verbindung", state.connected ? "verbunden" : "getrennt", state.connected ? "" : "bad"));
   return out.length ? out : [el("p.tk-empty", {}, "Systemcheck läuft …")];
 }

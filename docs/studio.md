@@ -189,6 +189,17 @@ abgekürzten Optionen mehr an). Bei `uv run check` nur `--no-download`, bei `git
 `--no-index` (liest beliebige Dateien), `--output`, `--ext-diff` und `--textconv` ausgeschlossen.
 Glob- und Grep-Muster dürfen nicht absolut sein und kein `..` enthalten, auch nicht in `{…,…}`.
 
+**Sandbox (nur Linux).** Ist `bubblewrap` installiert, startet `render` und die Vorschau LilyPond
+über `sandbox.py` in `bwrap`: keine Netzwerk-, Prozess- oder IPC-Namensräume nach außen, leere
+Umgebung (keine API-Keys), das System nur lesbar, `/home`, `/root`, `/run` und `/tmp` leer, das Repo
+nur lesbar, beschreibbar nur der Arbeitsordner dieses Laufs. LilyPond bekommt außerdem genau die
+geprüften Bytes als Kopie in diesem Ordner (keine Lücke mehr zwischen Prüfen und Lesen). Ubuntu
+erlaubt Benutzer-Namensräume nur dem installierten `/usr/bin/bwrap` (AppArmor-Profil); ein
+selbst entpacktes `bwrap` reicht dort nicht. Fehlt bubblewrap oder startet es nicht, läuft LilyPond
+ohne Sandbox weiter, `uv run check` und Technik → System zeigen das. Windows und macOS: keine
+Sandbox (keine Feature-Parität, siehe README). `tests/test_sandbox.py` prüft die Wände mit echten
+Prozessen und einem Song mit `#(system …)`; die CI installiert dafür bubblewrap.
+
 **Songs sind Programme.** In einer `.ly`-Datei startet `#(…)` oder `$…` Scheme-Code, und der kann
 Shell-Befehle ausführen. LilyPond hat seit 2.23.12 kein `-dsafe` mehr. Deshalb prüft
 `src/filmmusik/lysafe.py` jede Datei, bevor LilyPond sie sieht, in `uv run render` und in der
@@ -328,7 +339,8 @@ Browser durchgesehen (siehe unten).
 - Es läuft immer nur ein Chat-Gespräch; zwei Browser-Tabs sehen dasselbe Gespräch.
 - Die Kindersicherung ist eine Positivliste für Werkzeuge. Inhaltlich prüft sie nur, dass ein Song
   keinen Code ausführt (`lysafe.py`); was musikalisch drinsteht, regeln AGENTS.md und Claude selbst.
-  `lysafe.py` ist eine Prüfung, keine Sandbox (Sandbox und Prüf-/Lese-Lücke: siehe Issues).
+  `lysafe.py` ist eine Prüfung, keine Sandbox. Unter Linux läuft LilyPond zusätzlich in bubblewrap
+  (`src/filmmusik/sandbox.py`); unter Windows und macOS gibt es keine Sandbox.
 
 ## Bewusst nicht in v1
 
