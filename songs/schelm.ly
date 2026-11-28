@@ -6,10 +6,11 @@
 %  Tonart: d-Moll (klingt geheimnisvoll), Tempo: 120, 10 Takte
 %  (10 Takte × 4 Schläge = 40 Schläge; bei 120 pro Minute = 20 Sekunden)
 %
-%  Ablauf:  Takt 1–2   Zupf-Bass schleicht auf Zehenspitzen, Celesta funkelt
+%  Ablauf:  Takt 1–2   Zupf-Bass schleicht auf Zehenspitzen, Celesta funkelt,
+%                      tiefe Streicher zittern im Dunkeln
 %           Takt 3–6   das Fagott kichert die Schelmen-Melodie
 %           Takt 7–8   Gefahr! Klarinette kriecht in Halbtönen hoch, Pauke droht
-%           Takt 9–10  zurück zum Schleichen … und "ta-DAM", weg ist er
+%           Takt 9–10  zurück zum Schleichen … "ta-DAM" … aber das Brummen bleibt
 % =====================================================================
 
 \header {
@@ -55,9 +56,22 @@ celesta = \fixed c'' {
   r2 a'4 r |
   R1*2
   r2 r4 cis'4 |
-  R1*3
+  r2 gis'4 r |                 % ganz hoch: wie ein kaltes Glitzern im Dunkeln
+  R1*2
   r2 gis4 a |
-  r4 d'8 r r2 |                % ein letztes freches Zwinkern
+  r2 r4 gis'4 |                % nach dem Schluss noch ein Teufelston … ist er wirklich weg?
+}
+
+% --- Tiefe Streicher: zittern die ganze Zeit ganz leise im Dunkeln.
+%     ":32" heißt Tremolo: der Ton wird ganz schnell wiederholt, das klingt unheimlich.
+%     Tief brummen und hoch funkeln gleichzeitig: das macht Gänsehaut!
+streicher = \fixed c {
+  \global
+  \clef bass
+  d,1:32\pp | d,1:32 | d,1:32 | d,1:32 | d,1:32 | d,1:32 |
+  es,1:32\< | e,1:32\mf |      % das Brummen kriecht mit nach oben
+  d,1:32\pp |
+  r2 d,2:32 |                  % brummt nach dem "ta-DAM" einfach weiter …
 }
 
 % --- Pizzicato-Bass: gezupft, schleicht die ganze Zeit
@@ -93,6 +107,7 @@ musik = <<
   \new Staff \with { instrumentName = "Fagott"     midiInstrument = "bassoon" }           \fagott
   \new Staff \with { instrumentName = "Pizzicato"  midiInstrument = "pizzicato strings" } \pizzbass
   \new Staff \with { instrumentName = "Pauke"      midiInstrument = "timpani" }           \pauke
+  \new Staff \with { instrumentName = "Tiefe Streicher" midiInstrument = "tremolo strings" } \streicher
 >>
 
 % Notenblatt (PDF)
