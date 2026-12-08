@@ -15,14 +15,27 @@ import pytest
 from filmmusik import render as render_mod
 from filmmusik.render import SongError
 from filmmusik.studio import engrave as engrave_mod
-from filmmusik.tools import ROOT, SONGS, lilypond_exe
+from filmmusik.tools import FILM_NOTES, FILM_NOTES_MAX, ROOT, SONGS, all_songs, film_dirs, lilypond_exe, song_id
 
-SONG_FILES = sorted(SONGS.glob("*.ly"))
-ids = lambda p: p.stem  # noqa: E731
+SONG_FILES = all_songs()  # loose songs and the songs in film folders (songs/<film>/*.ly)
+ids = song_id
 
 
 def test_there_are_songs() -> None:
     assert len(SONG_FILES) >= 5
+
+
+def test_film_folders() -> None:
+    """A film is a folder songs/<film>/ with songs and an optional film.md (see AGENTS.md)."""
+    loose = {p.stem for p in SONGS.glob("*.ly")}
+    for d in sorted(p for p in SONGS.iterdir() if p.is_dir()):
+        assert d in film_dirs(), f"{d.name}: Filmordner klein, ohne Umlaute/Leerzeichen, kein Link"
+        assert d.name not in loose, f"Film {d.name} heißt wie ein Song: render {d.name} wäre mehrdeutig"
+        assert not [p for p in d.iterdir() if p.is_dir()], f"{d.name}: keine Unterordner im Film"
+        notes = d / FILM_NOTES
+        if notes.exists():
+            assert notes.stat().st_size <= FILM_NOTES_MAX, f"{d.name}/film.md ist zu groß"
+            notes.read_text(encoding="utf-8")  # UTF-8
 
 
 @pytest.mark.parametrize("song", SONG_FILES, ids=ids)
@@ -41,7 +54,7 @@ def test_follows_agents_rules(song: Path) -> None:
 def test_compiles_without_warnings(song: Path, tmp_path: Path) -> None:
     r = subprocess.run(
         [lilypond_exe(), *render_mod.LILYPOND_PDF, "--loglevel=WARN", "-o", str(tmp_path / song.stem),
-         str(song.relative_to(ROOT))],
+         song.relative_to(ROOT).as_posix()],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     assert r.returncode == 0, r.stderr

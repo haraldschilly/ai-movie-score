@@ -20,11 +20,15 @@ from .tools import (
     OUT,
     SONGS,
     ToolError,
+    all_songs,
     ffmpeg_exe,
+    film_songs,
+    films,
     fluidsynth_exe,
     lilypond_exe,
     rel,
     setup_console,
+    song_id,
     soundfont,
 )
 
@@ -76,12 +80,21 @@ def main() -> None:
     active, text = sandbox.status()
     print(f"[{'OK' if active else 'HINWEIS'}]{' ' * (4 if active else 1)}Sandbox (Linux): {text}")
 
-    songs = sorted(SONGS.glob("*.ly"))
-    print(f"\nSongs in {rel(SONGS)}/: " + (", ".join(s.stem for s in songs) or "noch keine"))
-    done = [s.stem for s in songs if (OUT / f"{s.stem}.mp3").exists()]
+    ids = [song_id(s) for s in all_songs()]
+    loose = [i for i in ids if "/" not in i]
+    print(f"\nEinzelstücke in {rel(SONGS)}/: " + (", ".join(loose) or "noch keine"))
+    film_list = films()
+    for f in film_list:
+        title = f" „{f['title']}“" if f["title"] != f["name"] else ""
+        notes = ", mit film.md" if f["notes"] else ""
+        stems = ", ".join(s.stem for s in film_songs(f["name"])) or "noch keine Stücke"
+        print(f"Film {f['name']}{title} ({rel(SONGS / f['name'])}/{notes}): {stems}")
+    if not film_list:
+        print("Filme: noch keine (ein Film ist ein Ordner songs/<film>/)")
+    done = [i for i in ids if (OUT / f"{i}.mp3").exists()]
     print(f"Fertige MP3s in {rel(OUT)}/: " + (", ".join(done) or "noch keine"))
     print(studio_line())
-    print("\nBEREIT: `uv run render <name>`" if ok else "\nNOCH NICHT BEREIT: siehe [FEHLT] oben.")
+    print("\nBEREIT: `uv run render <name>` (Song im Film: `<film>/<name>`, ganzer Film: `<film>`)" if ok else "\nNOCH NICHT BEREIT: siehe [FEHLT] oben.")
     sys.exit(0 if ok else 1)
 
 

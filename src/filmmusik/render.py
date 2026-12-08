@@ -1,15 +1,17 @@
 """Render LilyPond songs to sheet music (PDF) and a mastered MP3.
 
-    uv run render                      # alle Songs in songs/
+    uv run render                      # alle Songs in songs/, auch die in Film-Ordnern
     uv run render verfolgung           # songs/verfolgung.ly (Endung und Ordner optional)
+    uv run render nachtwald            # alle Stücke des Films songs/nachtwald/
+    uv run render nachtwald/01-vorspann
     uv run render songs/*.ly --open    # danach MP3 abspielen
     Optionen: --soundfont PATH, --lufs -16, --open
 
-Pipeline per song:
-    lilypond  ->  output/<name>.pdf + MIDI
+Pipeline per song (<id> = `band` or `nachtwald/01-vorspann`, see tools.song_id):
+    lilypond  ->  output/<id>.pdf + MIDI
     fluidsynth (SoundFont)  ->  WAV, 48 kHz
     ffmpeg: trim trailing silence, measure loudness (EBU R128),
-            raise gain to target LUFS, limiter at about -2 dBFS  ->  output/<name>.mp3
+            raise gain to target LUFS, limiter at about -2 dBFS  ->  output/<id>.mp3
 """
 
 from __future__ import annotations
@@ -28,16 +30,22 @@ from pathlib import Path
 from . import sandbox
 from .lysafe import UnsafeLy, check_source
 from .tools import (
+    FILM_RE,
     OUT,
     ROOT,
     SONGS,
     ToolError,
+    all_songs,
     ffmpeg_exe,
+    film_songs,
     fluidsynth_exe,
+    from_key,
+    key,
     lilypond_exe,
     open_file,
     rel,
     setup_console,
+    song_id,
     soundfont,
 )
 
@@ -65,29 +73,85 @@ def loudness(ffmpeg: str, wav: str, chain: str) -> float:
     return float(re.search(r"I:\s+(-?[\d.]+) LUFS", summary).group(1))
 
 
+def _inside_songs(p: Path) -> bool:
+    try:
+        return p.resolve().is_relative_to(SONGS.resolve())
+    except OSError:
+        return False
+
+
+def _glob(pattern: str) -> list[Path]:
+    """A pattern relative to the current folder, the repo or songs/ (first that finds songs).
+
+    PowerShell/cmd don't expand `*`, so render does it. Only .ly files inside songs/ count:
+    `*` must not render README.md, and `**/*.ly` not the studio's own settings file."""
+    if Path(pattern).is_absolute():
+        tries = [glob.glob(pattern, recursive=True)]
+    else:
+        tries = [glob.glob(pattern, recursive=True)] + [
+            [str(base / h) for h in glob.glob(pattern, root_dir=base, recursive=True)] for base in (ROOT, SONGS)
+        ]
+    for hits in tries:
+        found = [Path(h) for h in hits if h.endswith(".ly") and Path(h).is_file() and _inside_songs(Path(h))]
+        if found:
+            return sorted(found)
+    return []
+
+
+def _film_dir(a: str) -> str | None:
+    """`nachtwald`, `nachtwald/`, `songs/nachtwald` (also from another folder) -> `nachtwald`."""
+    for c in (SONGS / a, ROOT / a, Path(a)):
+        try:
+            if c.is_dir() and c.resolve().parent == SONGS.resolve() and FILM_RE.match(c.name):
+                return c.name
+        except OSError:
+            continue
+    return None
+
+
+def _available() -> str:
+    return ", ".join(song_id(s) for s in all_songs()) or "noch keine"
+
+
+def _find(a: str) -> list[Path]:
+    cands = [Path(a), ROOT / a, SONGS / a, SONGS / f"{a}.ly"]
+    p = next((c for c in cands if c.is_file()), None)
+    if p:
+        return [p]
+    film = _film_dir(a.rstrip("/\\"))
+    if film:
+        found = film_songs(film)
+        if not found:
+            raise SongError(f"Im Film {film} gibt es noch keine Songs (Ordner {rel(SONGS / film)}).")
+        return found
+    # a bare song name that lives in a film folder: fine if there is exactly one
+    stem = a.removesuffix(".ly")
+    hits = [] if "/" in a or "\\" in a else [s for s in all_songs() if s.stem == stem and "/" in song_id(s)]
+    if len(hits) == 1:
+        return hits
+    if len(hits) > 1:
+        raise SongError(f"{a} gibt es in mehreren Filmen: {', '.join(song_id(h) for h in hits)}\n"
+                        "  Bitte mit Film angeben, z. B. " + song_id(hits[0]))
+    raise SongError(f"Song nicht gefunden: {a}\n  Vorhanden: {_available()}")
+
+
 def resolve_songs(args: list[str]) -> list[Path]:
-    """Accept `songs/x.ly`, `x.ly`, `x` and globs (PowerShell/cmd don't expand `*`)."""
+    """Accept `songs/x.ly`, `x.ly`, `x`, `film/x`, a film name and globs."""
     if not args:
-        found = sorted(SONGS.glob("*.ly"))
+        found = all_songs()
         if not found:
             raise SongError(f"Keine Songs in {rel(SONGS)}/")
-        return found
+        return [p.resolve() for p in found]
     out: list[Path] = []
     for a in args:
         if any(c in a for c in "*?["):
-            hits = sorted(Path(p) for p in glob.glob(a)) or sorted(SONGS.glob(Path(a).name))
-            hits = [h for h in hits if h.is_file() and h.suffix == ".ly"]  # `*` must not render README.md
+            hits = _glob(a)
             if not hits:
                 raise SongError(f"Nichts gefunden für {a}")
             out += hits
-            continue
-        cands = [Path(a), ROOT / a, SONGS / a, SONGS / f"{a}.ly"]
-        p = next((c for c in cands if c.is_file()), None)
-        if not p:
-            names = ", ".join(s.stem for s in sorted(SONGS.glob("*.ly")))
-            raise SongError(f"Song nicht gefunden: {a}\n  Vorhanden: {names}")
-        out.append(p)
-    return [p.resolve() for p in out]
+        else:
+            out += _find(a)
+    return list(dict.fromkeys(p.resolve() for p in out))  # each song once, in order
 
 
 # PDF straight from Cairo instead of PostScript + Ghostscript: LilyPond runs Ghostscript with
@@ -123,7 +187,8 @@ def song_lock(name: str) -> Iterator[None]:
     """One render per song at a time.
 
     The studio's MASTER ERSTELLEN and Claude's `uv run render` may start the same song
-    together; both would write and delete output/<name>.wav and .midi. The second waits.
+    together; both would write and delete output/<id>.wav and .midi. The second waits.
+    `name` is the flat key of the ID (tools.key), so two films may both have a `01-vorspann`.
     """
     OUT.mkdir(exist_ok=True)
     lock = OUT / f".{name}.lock"
@@ -138,7 +203,7 @@ def song_lock(name: str) -> Iterator[None]:
                 lock.unlink(missing_ok=True)
                 continue
             if time.monotonic() > deadline:
-                raise SongError(f"{name} wird schon gerendert (oder {rel(lock)} ist übrig geblieben).") from None
+                raise SongError(f"{from_key(name)} wird schon gerendert (oder {rel(lock)} ist übrig geblieben).") from None
             if not told:
                 print("  wartet: dieser Song wird gerade schon gerendert …", flush=True)
                 told = True
@@ -154,18 +219,21 @@ def song_lock(name: str) -> Iterator[None]:
 def render(song: Path, sf: Path, lufs: float) -> Path:
     OUT.mkdir(exist_ok=True)
     print(f"\n♪ {rel(song)}", flush=True)
-    with song_lock(song.stem):
-        return _render(song, sf, lufs)
+    sid = song_id(song)
+    with song_lock(key(sid)):
+        return _render(song, sid, sf, lufs)
 
 
-def _render(song: Path, sf: Path, lufs: float) -> Path:
-    name = song.stem
-    base = f"output/{name}"
+def _render(song: Path, sid: str, sf: Path, lufs: float) -> Path:
+    name = song.stem  # file name inside the work folder
+    out = OUT / sid  # output/band or output/nachtwald/01-vorspann (+ .pdf, .mp3 …)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    base = rel(out).replace("\\", "/")
 
     # 0) Sicherheit: kein Scheme-Code, kein \include (LilyPond hat kein -dsafe mehr). LilyPond
     #    bekommt genau die geprüften Bytes als Kopie, nicht die Datei, die sich inzwischen
     #    geändert haben könnte; unter Linux läuft es dazu in der Sandbox (sandbox.py).
-    work = OUT / f".work-{name}"
+    work = OUT / f".work-{key(sid)}"
     sandbox.clear(work)
     work.mkdir(parents=True)
     try:
@@ -187,15 +255,15 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
         if r.returncode:
             raise SongError("LilyPond-Fehler (siehe oben: Dateiname:Zeile:Spalte)")
         # only the expected files, and only as regular files (no links planted by the song)
-        if not sandbox.take(work / f"{name}.pdf", OUT / f"{name}.pdf"):
+        if not sandbox.take(work / f"{name}.pdf", OUT / f"{sid}.pdf"):
             raise SongError("LilyPond hat kein gültiges PDF erzeugt.")
         for ext in (".midi", ".mid"):
             if (work / f"{name}{ext}").exists() or (work / f"{name}{ext}").is_symlink():
-                if not sandbox.take(work / f"{name}{ext}", OUT / f"{name}{ext}", limit=5_000_000):
+                if not sandbox.take(work / f"{name}{ext}", OUT / f"{sid}{ext}", limit=5_000_000):
                     raise SongError("LilyPond hat keine gültige MIDI-Datei erzeugt.")
     finally:
         sandbox.clear(work)
-    midi = next((OUT / f"{name}{e}" for e in (".midi", ".mid") if (OUT / f"{name}{e}").exists()), None)
+    midi = next((OUT / f"{sid}{e}" for e in (".midi", ".mid") if (OUT / f"{sid}{e}").exists()), None)
     if not midi:
         raise SongError("Keine MIDI-Datei erzeugt. Fehlt `\\score { ... \\midi { } }`?")
 
@@ -211,7 +279,7 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
     gain = lufs - loudness(ffmpeg, wav, TRIM)
     for _ in range(2):
         gain += lufs - loudness(ffmpeg, wav, master_chain(gain))
-    mp3 = OUT / f"{name}.mp3"
+    mp3 = OUT / f"{sid}.mp3"
     run([ffmpeg, "-y", "-loglevel", "error", "-i", wav, "-af", master_chain(gain),
          "-ar", "48000", "-b:a", "192k", rel(mp3)])
 
@@ -221,8 +289,8 @@ def _render(song: Path, sf: Path, lufs: float) -> Path:
                encoding="utf-8", errors="replace", check=False).stderr
     h, m, sec = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info).groups()
     length = int(h) * 3600 + int(m) * 60 + float(sec)
-    print(f"  fertig: {rel(mp3)} und {rel(OUT / f'{name}.pdf')}  (Länge {length:.1f} s inkl. Ausklang)")
-    print(f"  Ordner: {OUT}")
+    print(f"  fertig: {rel(mp3)} und {rel(OUT / f'{sid}.pdf')}  (Länge {length:.1f} s inkl. Ausklang)")
+    print(f"  Ordner: {mp3.parent}")
     return mp3
 
 
@@ -250,7 +318,7 @@ def main() -> None:
                 open_file(mp3)
         except (SongError, ToolError, subprocess.CalledProcessError) as e:
             print(f"  Fehler: {e}")
-            failed.append(song.name)
+            failed.append(song_id(song))
     if failed:
         sys.exit(f"\nNicht geklappt: {', '.join(failed)}")
 
