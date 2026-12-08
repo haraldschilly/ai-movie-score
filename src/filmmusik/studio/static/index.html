@@ -54,7 +54,7 @@
 
   <!-- ============ Mitte ============ -->
   <nav class="arm left" aria-label="Studio">
-    <div class="block" data-tip="So viele Songs gibt es, die Stücke in deinen Filmen mitgezählt.">
+    <div class="block" data-tip="So viele Stücke hat der Film, der gerade gewählt ist.">
       <span class="num" id="arm-count">00</span><span class="label">Songs</span></div>
     <button class="block" id="btn-follow" aria-pressed="true"
             data-tip="Folgen: Das Studio springt automatisch zu dem Song, an dem gerade gearbeitet wird.">
@@ -75,12 +75,12 @@
 
   <section class="songlist" aria-label="Songs">
     <div class="panel-head" style="--ph: var(--c3)">Songs</div>
+    <button class="film-switch" id="film-switch" type="button" aria-expanded="false" aria-controls="songrows"
+            data-tip="Film: Die Liste zeigt nur die Stücke dieses Films. Klick: anderen Film wählen oder einen neuen anlegen.">
+      <span class="arrow">▾</span><span class="title">Film</span><span class="count num">00</span></button>
     <button class="newsong" id="btn-newsong" type="button" aria-disabled="true"
             data-tip="Neuer Song: Claude fängt ein neues Gespräch an. Erzähl, was in deiner Szene passiert.">
       <span class="plus">+</span><span class="label">Neuer Song</span></button>
-    <button class="newfilm" id="btn-newfilm" type="button" aria-disabled="true"
-            data-tip="Neuer Film: legt einen Ordner mit Filmmappe an. Name, Handlung und Stimmung kannst du eintragen, musst aber nicht. Danach schreibt Claude das erste Stück.">
-      <span class="plus">+</span><span class="label">Neuer Film</span></button>
     <div class="rows" id="songrows"></div>
   </section>
 
@@ -102,6 +102,14 @@
       <button class="pill small" id="alert-ask">Claude fragen</button>
     </div>
     <div class="stage-body">
+      <div class="stage-empty" id="stage-empty">
+        <span class="num">00</span>
+        <p class="head">Noch kein Stück in diesem Film.</p>
+        <p class="hint">Erzähl Claude, was in deiner Szene passiert. Dann schreibt Claude das erste Stück.</p>
+        <button class="newsong" id="btn-stage-newsong" type="button" aria-disabled="true"
+                data-tip="Neuer Song: Claude fängt ein neues Gespräch an und schreibt das erste Stück für diesen Film.">
+          <span class="plus">+</span><span class="label">Neuer Song</span></button>
+      </div>
       <section class="view view-score show" id="view-score" aria-label="Partitur">
         <div class="standby"><span class="num">47</span>Partitur wird geladen</div>
       </section>

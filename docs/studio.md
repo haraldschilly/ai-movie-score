@@ -24,7 +24,7 @@ Dann einmal im Terminal `chmod +x "Studio starten.command"` oder per Rechtsklick
 | Bereich | Inhalt |
 |---|---|
 | Kopfreihe | Ansichten PARTITUR / SPUREN / CODE, BPM, Takte, Sekunden, Systemstatus-LEDs, Klanganalyse (Spektrum) |
-| Links | Songliste (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert. Mit Filmen gruppiert (siehe „Filme“) |
+| Links | Film-Balken (welcher Film gezeigt wird, Klick = Film wechseln), darunter die Songliste nur dieses Films (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert (siehe „Filme“) |
 | Mitte | Partitur (Klick auf eine Note → Codezeile, Abspielkopf beim Abspielen), Code-Editor, Spuren (Pianoroll + MP3-Wellenform); oben „Master erstellen“ und „MP3 herunterladen“ |
 | Unten links | Transport-Rad: Play/Pause, Anfang, schneller/langsamer anhören, Schleife, Stopp, LIVE/MP3 |
 | Unten Mitte | Mischpult: Pegel 1–6, Fader, Panorama, Stumm, Solo; „An Claude“ übernimmt die Mischung in die Noten. Mit „Technik“ an steht hier stattdessen das Protokoll |
@@ -186,10 +186,10 @@ Song, angeklickter Note und Mischpult).
 | Werkzeug | macht | Parameter |
 |---|---|---|
 | `render_song` | `uv run render <song>` (MP3 + PDF) | `song`, optional `lufs` (−30 … −6) |
-| `save_take` | `git add` + `git commit` nur dieser Datei (bei einem Song im Film dazu seine `film.md`) | `song`, `message` |
-| `song_history` | `git log` eines Songs oder von `songs/` | optional `song`, `count` (1–50) |
+| `save_take` | in der Werkstatt `git add` + `git commit` nur dieser Datei (bei einem Song im Film dazu seine `film.md`) | `song`, `message` |
+| `song_history` | `git log` der Werkstatt, für einen Song oder alle | optional `song`, `count` (1–50) |
 | `song_diff` | `git diff` eines Songs, ungesichert oder gegen eine Version | `song`, optional `revision` |
-| `old_song_version` | `git show <revision>:songs/<song>.ly` | `song`, `revision` |
+| `old_song_version` | `git show <revision>:<song>.ly` | `song`, `revision` |
 | `check_setup` | `uv run check --no-download` | – |
 
 Jedes Werkzeug startet genau ein Programm mit einer Argumentliste, die `actions.py` selbst baut
@@ -197,8 +197,28 @@ Jedes Werkzeug startet genau ein Programm mit einer Argumentliste, die `actions.
 lesen müsste: Pipes, `;`, `#`, `$(…)`, Platzhalter oder Zeilenumbrüche in einer Commit-Nachricht
 sind einfach Text. Geprüft werden nur die Parameter: `song` muss ein vorhandener Song in `songs/`
 sein (im Film als `<film>/<name>`), `revision` ist `HEAD`, `HEAD~2`, `HEAD^` oder eine Commit-Nummer (nie etwas, das git als Option
-liest), `save_take` committet mit `-- songs/<song>.ly` nur diese Datei (im Film plus
-`songs/<film>/film.md`), auch wenn anderes vorgemerkt ist.
+liest), `save_take` committet mit `-- <song>.ly` nur diese Datei (im Film plus
+`<film>/film.md`), auch wenn anderes vorgemerkt ist.
+
+**Werkstatt.** Die vier Verlaufs-Werkzeuge arbeiten nicht im Code-Repo, sondern in der Werkstatt
+(`werkstatt.py`): ein eigenes Git mit dem Ordner `.werkstatt/` und `songs/` als Arbeitsordner
+(`git --git-dir=../.werkstatt --work-tree=.`, aufgerufen in `songs/`). Sie hat kein GitHub dahinter.
+Das Code-Repo ignoriert eigene Songs (`.gitignore`: `songs/*`; die Beispiele und `songs/test/` sind
+schon eingecheckt und bleiben es). So landen Songs nie mehr auf einem Feature-Branch oder in einem
+PR, und die Kinder behalten trotzdem „die Version von gestern“.
+- Sie entsteht beim ersten Sichern oder Nachschauen, mit allen Songs, wie sie gerade sind
+  („Werkstatt eröffnet …“). Der Song, der dabei gesichert wird, bekommt seinen eigenen Commit mit
+  seiner Nachricht. Sie braucht nur das Programm Git, kein geklontes Repo: Auch ein ZIP-Download
+  hat einen Verlauf.
+- Sie nimmt nur `.ly` und `film.md` auf (`.werkstatt/info/exclude`). Die `.gitignore` des Code-Repos
+  liegt außerhalb ihres Arbeitsordners und gilt für sie nicht.
+- Commit-Signaturen sind dort aus (`commit.gpgsign=false`), ohne Git-Namen unterschreibt
+  „Klangbrücke-Studio“. Den Ordner `.werkstatt/` liest der Chat nicht (wie `.git`).
+- Im Terminal: `uv run sichern <song|film> "<nachricht>"`, `uv run verlauf [<song> [<version>]]`.
+- Git überschreibt ignorierte Dateien ohne Rückfrage, etwa beim Wechsel auf einen alten Branch, auf
+  dem ein Song gleichen Namens eingecheckt war. Was in der Werkstatt gesichert ist, bleibt dort.
+- Eigene Songs, die vor der Werkstatt schon im Code-Repo eingecheckt waren, bleiben dort, bis ein
+  Erwachsener sie mit `git rm --cached` herausnimmt. Ihr alter Verlauf steht nur im Code-Repo.
 Vorher gab es eine Positivliste für Shell-Befehle; die musste bash nachahmen, und jede Abweichung
 war eine Lücke (zuletzt `#` als Kommentar, siehe #11). Deshalb ist die Shell ganz weg.
 
@@ -261,9 +281,10 @@ ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Varian
 
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neues Gespräch“ (rechter Arm) beginnt
 ein frisches Gespräch, „Stopp“ unterbricht Claude. Die blaue Pill „+ Neuer Song“ über der Songliste
-beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld; Nachrichten, die mit
-„Neuer Song“ oder „Neuer Film“ anfangen, schicken den offenen Song nicht als Bezug mit. Darunter
-legt „+ Neuer Film“ einen Film direkt an (siehe „Filme“) und beginnt dann ein frisches Gespräch für
+beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld, in einem Film
+„Neuer Song für „…“: “ mit dem Film als Bezug; Nachrichten, die mit „Neuer Song“ oder „Neuer Film“
+anfangen, schicken den offenen Song nicht als Bezug mit. „+ Neuer Film“ (letzter Eintrag der
+Filmliste) legt einen Film direkt an (siehe „Filme“) und beginnt dann ein frisches Gespräch für
 sein erstes Stück. Modell: standardmäßig Opus
 (`DEFAULT_MODEL` in `chat.py`), ein anderes über die Umgebungsvariable `STUDIO_MODEL`
 (z. B. `STUDIO_MODEL=sonnet uv run studio`).
@@ -375,14 +396,31 @@ Browser durchgesehen (siehe unten).
 ## Filme
 
 Ein Film ist ein Ordner `songs/<film>/` mit Stücken und optionaler Filmmappe `film.md` (siehe
-AGENTS.md, „Filme“). Gibt es mindestens einen Film, gruppiert die Songliste: zuerst die
-Einzelstücke, dann ein LCARS-Balken pro Film mit Titel (erste `# `-Zeile der `film.md`, sonst der
-Ordnername), Zahl der Stücke und dem Anfang der Handlung als Tooltip. Ein Klick klappt den Film ein
-(gemerkt im Browser; der offene Song bleibt sichtbar). Das „+“ am Balken beginnt ein frisches
-Gespräch „Neuer Song für „…“: “ und schickt den Film als Bezug mit; die Kontextzeile sagt Claude
-dann, in welchen Ordner das Stück gehört. Ist ein Song aus einem Film offen, nennt die
-Kontextzeile den Film, und der Kopf über der Partitur zeigt „Film: …“. Ohne Filme sieht die Liste
-aus wie bisher.
+AGENTS.md, „Filme“). Die Songliste zeigt immer **nur einen Film** (`static/js/songlist.js`, Zustand
+in `core.js`: `project()`, `setProject()`). Die Einzelstücke (Songs direkt in `songs/`, auch die
+Beispiele) zählen dabei als eigener Eintrag „Einzelstücke“.
+
+- **Film-Balken** über „+ Neuer Song“: Titel des gewählten Films (erste `# `-Zeile der `film.md`,
+  sonst der Ordnername) und Zahl seiner Stücke; die Zahl im linken Arm ist dieselbe. Ein Klick macht
+  aus der Songliste die **Filmliste**: alle Filme, dann etwas abgesetzt „Einzelstücke“, zuletzt
+  „+ Neuer Film“, jeweils mit Zahl der Stücke und dem Anfang der Handlung als Tooltip; der gewählte
+  Film ist hell und trägt links einen Punkt. Solange die Liste offen ist, tritt „+ Neuer Song“ zur
+  Seite, und die Liste hängt wie eine LCARS-Klammer in Balkenfarbe am Balken (`.film-menu`). Ein
+  Klick auf einen Film wechselt dorthin, Esc oder ein zweiter Klick auf den Balken schließt die
+  Liste. Mit der Tastatur geöffnet, steht der Fokus gleich auf dem gewählten Film.
+- **Gemerkt im Browser** (`localStorage`): der gewählte Film (`project`) und pro Film der zuletzt
+  offene Song (`lastIn`). Beim Wechsel öffnet das Studio diesen Song, sonst den zuletzt geänderten.
+  Beim Start bleibt es im gemerkten Film (mit „Folgen“ dort beim zuletzt geänderten Song).
+- **Der offene Song gehört immer zum gewählten Film.** Springt „Folgen“ zu einem Song in einem
+  anderen Film (Claude arbeitet dort), wechselt der Film mit, und der Balken blinkt kurz.
+- **Leerer Film** (z. B. frisch angelegt): kein offener Song. Die Liste zeigt eine gestrichelte
+  Platzhalter-Zeile „01 · Erstes Stück“, die Bühne statt Partitur und Code eine Hinweiskarte mit
+  eigenem Knopf „+ Neuer Song“ (`body.no-song`, `#stage-empty`), Mischpult und Ticker sind leer, die Schnellknöpfe („Schneller“ …) gesperrt. Eine Nachricht an Claude trägt dann den Film als
+  Bezug (`context.film`), der Chip über dem Eingabefeld zeigt „Film · …“.
+- **„+ Neuer Song“** beginnt in einem Film ein frisches Gespräch „Neuer Song für „…“: “ und schickt
+  den Film als Bezug mit; die Kontextzeile sagt Claude dann, in welchen Ordner das Stück gehört. In
+  den Einzelstücken entsteht wie bisher ein Einzelstück. Ist ein Song aus einem Film offen, nennt die
+  Kontextzeile den Film, und der Kopf über der Partitur zeigt „Film: …“.
 
 **„+ Neuer Film“** (`static/js/newfilm.js`) öffnet einen kleinen Dialog: Titel, „Worum geht es?“
 und Stimmungsknöpfe (mehrere gehen). Alles ist freiwillig, und das steht oben im Dialog: Ein Klick
@@ -392,11 +430,11 @@ Umlaute ausgeschrieben, sonst nur `a-z0-9-`; belegt oder gleich einem Einzelstü
 macht aus allem eine Zeile Text (Titel höchstens 60, Handlung 600 Zeichen) und schreibt die
 `film.md` nach der Vorlage in AGENTS.md. Was fehlt, steht dort als `noch offen`, eine fehlende
 Handlung als freundlicher Satz, dass man sie ergänzen kann, aber nicht muss. Danach zeigt die
-Songliste den Film, und der Chat beginnt wie beim „+“ das erste Stück. Der Knopf braucht nur die
+Songliste den neuen, noch leeren Film, und der Chat beginnt wie bei „+ Neuer Song“ das erste Stück. Der Knopf braucht nur die
 Verbindung zum Server, nicht Claude.
 
-**Die Filmmappe geht immer mit:** Betrifft eine Nachricht einen Film (offener Song aus dem Film oder
-„+“ am Film), setzt `chat.py` (`film_brief`) den Inhalt der `film.md` unter die Zeile `[Studio: …]`,
+**Die Filmmappe geht immer mit:** Betrifft eine Nachricht einen Film (offener Song aus dem Film,
+„+ Neuer Song“ in einem Film oder ein Film ohne Stücke), setzt `chat.py` (`film_brief`) den Inhalt der `film.md` unter die Zeile `[Studio: …]`,
 zwischen `--- Filmmappe songs/<film>/film.md … ---` und `--- Ende Filmmappe ---`, gekürzt ab
 6000 Zeichen (`FILM_BRIEF_MAX`). Der Chatverlauf zeigt nur, was das Kind geschrieben hat. Laut
 Studio-Hinweis legt Claude, was `noch offen` ist, beim ersten Stück fest und trägt es in die Mappe

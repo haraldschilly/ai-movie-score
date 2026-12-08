@@ -8,6 +8,14 @@ tools/
 soundfonts/*.sf2
 soundfonts/*.sf3
 
+# Eigene Songs und Filme bleiben auf diesem Computer. Ihren Verlauf hat die Werkstatt
+# (.werkstatt/, `uv run sichern`), nicht GitHub. Eingecheckt sind nur die Beispiele und der
+# Testfilm songs/test/: Was Git schon kennt, bleibt trotz dieser Regel eingecheckt.
+# Ein neues Beispiel kommt mit `git add -f songs/<name>.ly` dazu.
+songs/*
+!songs/test/
+.werkstatt/
+
 # Private Notizen und Ideen (nicht für GitHub)
 notizen/
 

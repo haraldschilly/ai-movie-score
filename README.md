@@ -29,9 +29,11 @@ songs/nachtwald/01-vorspann.ly  ──▶  output/nachtwald/01-vorspann.mp3 + .p
 songs/nachtwald/02-jagd.ly      ──▶  output/nachtwald/02-jagd.mp3 + .pdf
 ```
 
-Sag Claude einfach „Ich mache einen neuen Film“ oder klick im Studio auf „+ Neuer Film“. Der
-Knopf legt Ordner und Filmmappe sofort an; Titel, Handlung und Stimmung kann man dort eintragen,
-muss aber nicht. Im Studio bekommt Claude die Filmmappe bei jeder Nachricht zu diesem Film mit.
+Sag Claude einfach „Ich mache einen neuen Film“ oder klick im Studio auf den Film-Balken über der
+Songliste und dort auf „+ Neuer Film“. Das legt Ordner und Filmmappe sofort an; Titel, Handlung und
+Stimmung kann man dort eintragen, muss aber nicht. Das Studio zeigt immer nur die Stücke des
+gewählten Films; über denselben Balken wechselst du zwischen deinen Filmen. Im Studio bekommt Claude
+die Filmmappe bei jeder Nachricht zu diesem Film mit.
 Zum Reinhören ohne Einrichtung liegen fertige MP3s und PDFs der Beispielsongs in `examples/`,
 jeweils mit dem Prompt, aus dem sie entstanden sind (`.txt`).
 
@@ -95,7 +97,8 @@ Einmal pro Computer, ca. 10 Minuten. Das meiste erledigt Claude beim ersten „H
 
 1. **Claude Desktop** installieren und anmelden (https://claude.ai/download).
 2. **Repo holen:** `git clone https://github.com/haraldschilly/ai-movie-score.git`,
-   oder auf GitHub „Code → Download ZIP“ und entpacken (dann ohne Versionsverlauf).
+   oder auf GitHub „Code → Download ZIP“ und entpacken. Den Verlauf der eigenen Songs gibt es
+   in beiden Fällen, wenn Git installiert ist.
 3. Den Ordner in Claude Desktop im Tab „Code“ öffnen und „Hallo“ schreiben. Claude
    - installiert bei Bedarf **uv** (fragt vorher),
    - lädt LilyPond und ffmpeg (`uv sync`), den SoundFont und unter **Windows** auch FluidSynth,
@@ -123,7 +126,14 @@ uv run render                # alle Songs
 uv run render band --open    # songs/band.ly rendern und abspielen
 uv run render nachtwald      # alle Stücke des Films songs/nachtwald/
 uv run studio                # Studio-Oberfläche im Browser
+uv run sichern band "band: schneller"   # eine Version im Verlauf ablegen
+uv run verlauf band          # die gesicherten Versionen von songs/band.ly
 ```
+
+Eigene Songs bleiben auf dem eigenen Computer. Git ignoriert sie im Repo (`.gitignore`), eingecheckt
+sind nur die Beispiele. Ihren Verlauf hat die **Werkstatt** (`.werkstatt/`), ein eigenes kleines
+Git nur für `songs/`, das nie zu GitHub geht. Claude und das Studio sichern dort nach jedem
+gelungenen Stück.
 
 uv von Hand installieren: Windows (PowerShell)
 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`,

@@ -102,6 +102,11 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     ("Read", {"file_path": ".GIT/config"}),  # case-insensitive file systems (macOS)
     ("Grep", {"pattern": "token", "path": ".Git"}),
     ("Glob", {"pattern": ".GIT/*"}),
+    # the werkstatt (the songs' history): only through the studio tools
+    ("Read", {"file_path": ".werkstatt/config"}),
+    ("Read", {"file_path": ".Werkstatt/HEAD"}),
+    ("Grep", {"pattern": "x", "path": ".werkstatt"}),
+    ("Glob", {"pattern": ".werkstatt/**"}),
     # third review: rg puts the user's glob after its own !.git, so a wildcard glob wins
     ("Grep", {"pattern": "url", "glob": "*"}),
     ("Grep", {"pattern": "url", "glob": "**"}),

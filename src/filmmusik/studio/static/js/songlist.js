@@ -1,12 +1,13 @@
 // Song list in the style of reference image 1 (left): number pill · name block · big number.
-// With films (folders songs/<film>/) the list is grouped: loose songs first, then one
-// foldable group per film with its title from film.md and a "+" for a new song in that film.
+// It shows one project at a time: a film (folder songs/<film>/) or the Einzelstücke. The film bar
+// on top names it; a click there turns the list into the list of films, ending in "+ Neuer Film".
 
-import { emit, on, savePrefs, select, state } from "./core.js";
+import { emit, on, project, projectSongs, projectTitle, select, setProject, state } from "./core.js";
 import { blip } from "./sfx.js";
 import { $, el, pad, upper } from "./ui.js";
 
 const drafts = new Set(); // songs with unsaved edits in the code view
+let picking = false;      // the film list is open instead of the songs
 
 function songRow(s, i) {
   const errors = s.engrave?.errors?.length;
@@ -33,100 +34,149 @@ function songRow(s, i) {
   return row;
 }
 
-function folded(film) {
-  return (state.prefs.folded || []).includes(film);
-}
+const pieces = (n) => (n === 1 ? "1 Stück" : `${n} Stücke`);
 
-function toggleFold(film) {
-  const set = new Set(state.prefs.folded || []);
-  if (set.has(film)) set.delete(film);
-  else set.add(film);
-  state.prefs.folded = [...set];
-  savePrefs();
-  blip("toggle");
-  emit("songs", state.songs);
+/** An empty film: a dashed row where its first piece will appear. */
+function ghostRow() {
+  return el(
+    "div.song-row.ghost",
+    { "data-tip": "Hier erscheint dein erstes Stück. Klick auf + Neuer Song oder erzähl Claude im Chat von deiner Szene." },
+    el("span.nr", {}, "01"),
+    el("span.name", {}, el("span", {}, "Erstes Stück")),
+    el("span.sec.num", {}, "--"),
+  );
 }
 
 function filmTip(f, count) {
-  const head = `Film „${f.title}“ (Ordner songs/${f.name}/), ${count === 1 ? "1 Stück" : `${count} Stücke`}.`;
+  if (f.name === "") return `Einzelstücke: Songs, die zu keinem Film gehören, zum Beispiel die Beispiele. ${pieces(count)}.`;
+  const head = `Film „${f.title}“ (Ordner songs/${f.name}/), ${pieces(count)}.`;
   const about = f.summary ? ` ${f.summary}` : f.notes ? "" : " Erzähl Claude, worum es im Film geht, dann schreibt es eine Filmmappe.";
-  return `${head}${about} Klick: auf- oder zuklappen.`;
+  return head + about;
 }
 
-function filmGroup(f, songs) {
-  const closed = folded(f.name);
-  const hasCurrent = songs.some((s) => s.name === state.current);
-  // folded: only the open song stays visible, so you never lose track of it
-  const shown = closed ? songs.filter((s) => s.name === state.current) : songs;
-  const head = el(
-    "div.film-head",
-    {},
-    el(
-      "button.film-toggle",
-      {
-        type: "button",
-        "aria-expanded": String(!closed),
-        "data-tip": filmTip(f, songs.length),
-        onclick: () => toggleFold(f.name),
+/** Every project for the film list: the films, then the Einzelstücke. */
+function projects() {
+  const films = [...(state.films || [])];
+  // a song may arrive before its film's entry (or its film.md title): give it a plain one
+  for (const s of state.songs.values()) {
+    if (s.film && !films.some((f) => f.name === s.film)) films.push({ name: s.film, title: s.film, notes: false, summary: "" });
+  }
+  return [...films, { name: "", title: "Einzelstücke", notes: true, summary: "" }];
+}
+
+function closePicker() {
+  if (!picking) return;
+  picking = false;
+  render();
+}
+
+function filmPick(f, active) {
+  const count = projectSongs(f.name).length;
+  return el(
+    `button.film-pick${f.name === "" ? ".loose" : ""}`,
+    {
+      type: "button",
+      "aria-current": f.name === active ? "true" : null,
+      "data-tip": filmTip(f, count),
+      onclick: (e) => {
+        blip("select");
+        picking = false;
+        if (f.name === project()) render();
+        else setProject(f.name); // renders through the "project" and "song:select" events
+        if (e.detail === 0) $("#film-switch").focus(); // keyboard: back to the bar
       },
-      el("span.arrow", {}, closed ? "▸" : "▾"),
-      el("span.title", {}, upper(f.title)),
-      el("span.count.num", {}, pad(songs.length)),
-    ),
-    el(
-      "button.film-new",
-      {
-        type: "button",
-        "aria-label": `Neuer Song für ${f.title}`,
-        "aria-disabled": String(state.newBlocked ?? true),
-        "data-tip": `Neuer Song für „${f.title}“: Claude schreibt ein weiteres Stück für diesen Film.`,
-        onclick: () => emit("newsong", { film: f.name, title: f.title }),
+    },
+    el("span.title", {}, el("span", {}, upper(f.title))),
+    el("span.count.num", {}, pad(count)),
+  );
+}
+
+function newFilmButton() {
+  return el(
+    "button.film-pick.new",
+    {
+      type: "button",
+      "aria-disabled": String(!state.connected),
+      "data-tip": "Neuer Film: legt einen Ordner mit Filmmappe an. Name, Handlung und Stimmung kannst du eintragen, musst aber nicht. Danach schreibt Claude das erste Stück.",
+      onclick: () => {
+        if (!state.connected) return;
+        picking = false;
+        render();
+        emit("newfilm");
       },
-      "+",
-    ),
+    },
+    el("span.plus", {}, "+"),
+    el("span.label", {}, "Neuer Film"),
   );
-  const group = el(
-    "div.film-group",
-    { "data-film": f.name },
-    head,
-    el("div.film-rows", {}, ...shown.map((s) => songRow(s, songs.indexOf(s)))),
+}
+
+function render({ opened = false } = {}) {
+  const rows = $("#songrows");
+  const p = project();
+  const songs = projectSongs(p);
+  const bar = $("#film-switch");
+  bar.setAttribute("aria-expanded", String(picking));
+  bar.querySelector(".arrow").textContent = picking ? "▴" : "▾";
+  bar.querySelector(".title").textContent = picking ? "Film wählen" : upper(projectTitle(p));
+  bar.querySelector(".count").textContent = picking ? "" : pad(songs.length);
+  $(".songlist").classList.toggle("picking", picking); // "+ Neuer Song" steps aside meanwhile
+  $("#arm-count").textContent = pad(songs.length);
+  $("#btn-newsong").dataset.tip = p
+    ? `Neuer Song für „${projectTitle(p)}“: Claude fängt ein neues Gespräch an und schreibt ein weiteres Stück für diesen Film.`
+    : "Neuer Song: Claude fängt ein neues Gespräch an. Erzähl, was in deiner Szene passiert.";
+
+  if (picking) {
+    // the film list hangs from the bar like an LCARS bracket (lcars.css: .film-menu)
+    const menu = el("div.film-menu", { role: "group", "aria-label": "Filme" }, ...projects().map((f) => filmPick(f, p)), newFilmButton());
+    menu.classList.toggle("drop", opened);
+    rows.replaceChildren(menu);
+    rows.scrollTop = 0;
+    return;
+  }
+  // the list in file order (01-vorspann, 02-…), as the film runs
+  rows.replaceChildren(
+    ...(songs.length
+      ? songs.map(songRow)
+      : [ghostRow()]),
   );
-  group.classList.toggle("folded", closed);
-  group.classList.toggle("has-current", hasCurrent);
-  return group;
+}
+
+let flashTimer = 0;
+function flash() {
+  const bar = $("#film-switch");
+  bar.classList.remove("flash");
+  void bar.offsetWidth; // restart the animation
+  bar.classList.add("flash");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => bar.classList.remove("flash"), 2200);
 }
 
 export function initSongList() {
   const rows = $("#songrows");
-
-  function render() {
-    const songs = [...state.songs.values()];
-    const films = [...(state.films || [])];
-    // a song may arrive before its film's header (or its film.md title): give it a plain one
-    for (const s of songs) {
-      if (s.film && !films.some((f) => f.name === s.film)) films.push({ name: s.film, title: s.film, notes: false, summary: "" });
+  $("#film-switch").addEventListener("click", (e) => {
+    picking = !picking;
+    blip("toggle");
+    render({ opened: picking });
+    // keyboard (Enter/Space): straight into the list, on the film that is open now
+    if (picking && e.detail === 0) rows.querySelector(".film-pick[aria-current]")?.focus({ preventScroll: true });
+  });
+  // Esc closes the film list (the list or its bar has the focus)
+  $(".songlist").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && picking) {
+      e.preventDefault();
+      closePicker();
+      $("#film-switch").focus();
     }
-    const loose = songs.filter((s) => !s.film);
-    if (!films.length) {
-      rows.replaceChildren(...loose.map(songRow)); // no films: the list as it always was
-    } else {
-      const looseGroup = loose.length
-        ? el(
-            "div.film-group.loose",
-            {},
-            el("div.film-head", {}, el("span.film-label", { "data-tip": "Einzelstücke: Songs, die zu keinem Film gehören." }, "Einzelstücke")),
-            el("div.film-rows", {}, ...loose.map(songRow)),
-          )
-        : null;
-      rows.replaceChildren(
-        ...[looseGroup, ...films.map((f) => filmGroup(f, songs.filter((s) => s.film === f.name)))].filter(Boolean),
-      );
-    }
-    $("#arm-count").textContent = pad(songs.length);
-  }
+  });
 
   on("songs", render);
   on("films", render);
+  on("link", render);
+  on("project", ({ from, user }) => {
+    picking = false;
+    render();
+    if (!user && from != null) flash(); // "Folgen" took the list into another film
+  });
   on("song:select", () => {
     render();
     rows.querySelector(".song-row.active")?.scrollIntoView({ block: "nearest" });

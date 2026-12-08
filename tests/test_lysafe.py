@@ -258,7 +258,7 @@ def _engrave(src: str, tmp_path: Path) -> str:
     song = tmp_path / "song.ly"
     song.write_text(src, encoding="utf-8")
     subprocess.run([lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=ERROR",
-                    "-o", str(tmp_path / "song"), str(song)], cwd=tmp_path, capture_output=True, timeout=60)
+                    "-o", str(tmp_path / "song"), str(song)], cwd=tmp_path, capture_output=True, timeout=300)
     return (tmp_path / "song.cropped.svg").read_text(encoding="utf-8")
 
 

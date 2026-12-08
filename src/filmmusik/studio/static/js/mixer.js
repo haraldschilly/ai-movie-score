@@ -287,9 +287,12 @@ function meterLoop() {
 
 export function initMixer() {
   on("notes", build);
-  on("song:select", () => {
+  on("song:select", (s) => {
     strips = [];
     apply();
+    if (s) return; // the new song's strips come with its notes
+    masterMeter = null; // an empty film: nothing to mix
+    $("#mixer-strips").replaceChildren(el("div.standby", {}, el("span.num", {}, "16"), "Mischpult bereit"));
   });
   on("synth", (synth) => {
     connectMeters(synth);

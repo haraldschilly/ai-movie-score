@@ -64,9 +64,11 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
   `mcp__studio__save_take` sichert seine `film.md` gleich mit. Die Zeile `[Studio: …]` nennt den
   Film; darunter steht bei jeder Nachricht zu einem Film der Inhalt seiner Filmmappe
   (`--- Filmmappe …` bis `--- Ende Filmmappe ---`), du musst sie dort nicht erst lesen.
-- Der Knopf **„+ Neuer Film“** im Studio legt Ordner und Filmmappe sofort an. Das Kind kann dabei
-  Titel, Handlung und Stimmung eintragen, muss aber nicht (ohne Titel heißt der Film „Film 1“).
-  Danach beginnt der Chat mit „Neuer Song für „…“: “ für das erste Stück.
+- Die Songliste im Studio zeigt immer nur **einen** Film (oder die „Einzelstücke“); oben wechselt
+  ein Film-Balken zwischen ihnen. Der letzte Eintrag dort, **„+ Neuer Film“**, legt Ordner und
+  Filmmappe sofort an. Das Kind kann dabei Titel, Handlung und Stimmung eintragen, muss aber nicht
+  (ohne Titel heißt der Film „Film 1“). Danach beginnt der Chat mit „Neuer Song für „…“: “ für das
+  erste Stück. „+ Neuer Song“ legt im gerade gewählten Film an.
 
 ## Filme (Projekte)
 
@@ -111,10 +113,11 @@ Songs direkt in `songs/` sind **Einzelstücke** (wie die Beispiele) und bleiben,
 - **Rendern:** `uv run render nachtwald/02-verfolgung` (ein Stück) oder `uv run render nachtwald`
   (der ganze Film). Die MP3s liegen zusammen in `output/nachtwald/`; diesen Ordner kann das Kind
   als Ganzes ins Videoprogramm ziehen.
-- **Sichern:** `git add songs/nachtwald/02-verfolgung.ly songs/nachtwald/film.md` (die Mappe nur,
-  wenn sie neu oder geändert ist), Nachricht `nachtwald/02-verfolgung: <was sich geändert hat>`.
-- **Einzelstück in einen Film verschieben** nur auf Wunsch: `git mv songs/x.ly songs/<film>/x.ly`,
-  dann neu rendern (die alte MP3 in `output/` bleibt liegen).
+- **Sichern:** `uv run sichern nachtwald/02-verfolgung "nachtwald/02-verfolgung: <was sich geändert hat>"`
+  sichert das Stück und die `film.md` des Films gleich mit. `uv run sichern nachtwald "…"` sichert
+  den ganzen Film.
+- **Einzelstück in einen Film verschieben** nur auf Wunsch: die Datei nach `songs/<film>/x.ly`
+  verschieben, dann neu rendern und sichern (die alte MP3 in `output/` bleibt liegen).
 
 ## Ablauf für ein Stück
 
@@ -149,11 +152,14 @@ Songs direkt in `songs/` sind **Einzelstücke** (wie die Beispiele) und bleiben,
 7. **Änderungswünsche** gehen in dieselbe `.ly`-Datei. Für eine Variante kopierst du sie
    (`verfolgung-2.ly`). Hat das Kind die Datei selbst bearbeitet, lies sie neu, bevor du änderst,
    und lobe, was es ausprobiert hat.
-8. **Sichern:** Ist der Ordner ein Git-Repo, committe nach jedem gelungenen Stück die `.ly`-Datei
-   lokal (`git add songs/<name>.ly && git commit -m "<name>: <was sich geändert hat>"`;
-   im Film siehe „Filme“ oben).
-   So kann man später „die Version von gestern“ zurückholen. Nicht pushen, außer ein
-   Erwachsener sagt es. Kein Git? Dann einfach weglassen.
+8. **Sichern:** Nach jedem gelungenen Stück `uv run sichern <name> "<name>: <was sich geändert hat>"`
+   (im Film `<film>/<name>`). Das legt eine Version im Verlauf der **Werkstatt** ab, einem eigenen
+   Verlauf nur für die Musik (Ordner `.werkstatt/`). Er bleibt auf diesem Computer und kommt nie
+   zu GitHub. `uv run verlauf <name>` zeigt die Versionen, `uv run verlauf <name> <nummer>` den
+   Song, wie er damals war. So holst du „die Version von gestern“ zurück: Text lesen, in die Datei
+   schreiben, rendern, sichern. Meldet `sichern`, dass Git fehlt, lass das Sichern einfach weg.
+   Songs nie mit `git add` oder `git commit` ins Repo nehmen: Das Repo ignoriert eigene Songs mit
+   Absicht. Eingecheckt sind nur die Beispiele und der Testfilm `songs/test/`.
 
 ## Einrichtung (machst du, nicht das Kind)
 
@@ -251,6 +257,10 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
     Nach einem neuen Song oder einer Änderung an `src/` laufen lassen.
     GitHub führt sie bei jedem Push auf `main` und in jedem PR aus (`.github/workflows/tests.yml`).
   - `uv run studio [--port 8765] [--no-browser]`: Studio-Oberfläche „Klangbrücke“ (nur 127.0.0.1).
+  - `uv run sichern <song|film> "<nachricht>"`, `uv run verlauf [<song> [<version>]]`: der Verlauf
+    der Songs in der Werkstatt (`werkstatt.py`, Ordner `.werkstatt/`; ein eigenes Git mit `songs/`
+    als Arbeitsordner, ohne GitHub). Die Studio-Werkzeuge (`mcp__studio__save_take` …) nehmen
+    dieselbe Werkstatt.
 - Song-ID: Pfad unter `songs/` ohne `.ly`, immer mit `/` (`band`, `nachtwald/01-vorspann`); die
   Ausgabe spiegelt sie (`output/<id>.mp3`). Intern (Lock, Arbeitsordner, Studio-Cache, URLs) gilt die
   flache Form mit `~` (`nachtwald~01-vorspann`). Helfer: `tools.all_songs()`, `song_id()`,
@@ -265,8 +275,10 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - SoundFont: `soundfonts/GeneralUser-GS.sf2` (automatisch), sonst die erste `.sf2` in `soundfonts/`.
 - Externe Programme laufen mit `cwd` = Repo und relativen Pfaden (robust bei Leerzeichen/Umlauten
   in Windows-Benutzerordnern). Ausgaben sind UTF-8, auch auf der Windows-Konsole.
-- **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen
-  und die Filmmappen (`songs/<film>/film.md`).
+- **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`, `.werkstatt/` und eigene Songs.
+  `.gitignore` ignoriert alles in `songs/` außer dem Testfilm `songs/test/`. Was Git schon kennt
+  (die Beispiele, `songs/test/`), bleibt eingecheckt. Ein neues Beispiel kommt nur auf Wunsch eines
+  Erwachsenen dazu, mit `git add -f songs/<name>.ly`.
   `examples/` enthält fertige MP3/PDF der Beispielsongs plus den Prompt dazu (`<name>.txt`), als Demo
   zum Reinhören ohne Einrichtung. Dort nur auf ausdrücklichen Wunsch eines Erwachsenen etwas ändern.
 - Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Studio, Strudel, KI-Musikgeneratoren).

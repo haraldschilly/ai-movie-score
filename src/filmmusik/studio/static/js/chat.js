@@ -3,7 +3,7 @@
 // Context chips (current song, clicked note, mixer settings) travel with the message.
 
 import { openChat } from "./bridge.js";
-import { currentSong, emit, on, send, state } from "./core.js";
+import { currentSong, emit, on, project, projectTitle, send, state } from "./core.js";
 import { describeMix } from "./mixer.js";
 import { blip } from "./sfx.js";
 import { $, el, upper } from "./ui.js";
@@ -25,7 +25,7 @@ let liveText = "";
 let context = null;     // {kind, label, loc} from the score / code
 let pauseBlink = 0;     // timer: PAUSE blinks briefly when someone sends during a pause
 let mixContext = null;  // text from the mixer
-let newFor = null;      // film whose "+" started this new song
+let newFor = null;      // film whose "+ Neuer Song" started this new song
 
 // --- tiny, safe markdown: **bold**, `code`, line breaks, "- " lists ---------------
 function inline(text) {
@@ -142,6 +142,10 @@ function renderContext() {
   const s = currentSong();
   const chips = [];
   if (s) chips.push(el("span.chip.song", { "data-tip": "Dieser Song ist gerade offen. Claude weiß das." }, `Song · ${upper(s.title)}`));
+  else if (project()) {
+    // an empty film: Claude still knows which film (and its Filmmappe) the message is about
+    chips.push(el("span.chip.song", { "data-tip": "Dieser Film ist gerade gewählt. Claude weiß das." }, `Film · ${upper(projectTitle())}`));
+  }
   if (context) {
     chips.push(
       el(
@@ -222,10 +226,9 @@ function renderControls() {
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
   $("#btn-newsong").setAttribute("aria-disabled", String(blocked));
-  $("#btn-newfilm").setAttribute("aria-disabled", String(!state.connected)); // making a film needs no Claude (newfilm.js)
-  state.newBlocked = blocked; // the song list draws the films' "+" with it
-  for (const b of document.querySelectorAll(".film-new")) b.setAttribute("aria-disabled", String(blocked));
-  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked));
+  $("#btn-stage-newsong").setAttribute("aria-disabled", String(blocked)); // the same, on the empty film's card
+  // "Schneller" & co. change the open song: nothing to change in an empty film
+  for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked || !state.current));
   renderMeter(c);
   const st = $("#chat-state");
   st.textContent = !online ? "OFFLINE" : c.busy ? "ARBEITET" : paused ? "PAUSE" : "BEREIT";
@@ -247,11 +250,15 @@ function submit(text, { songWide = false } = {}) {
     return;
   }
   if (!text || c.busy || !c.available) return;
+  if (songWide && !state.current) return; // a quick button without an open song
   // a new song must not be mistaken for a change to the song that happens to be open;
   // "Schneller" & co. mean the whole song: a note clicked long ago must not go with it
+  // without an open song (an empty film) the chosen film goes along, so Claude writes into it
   const fresh = FRESH.test(text);
-  const ctx = fresh ? (newFor && /^neuer song\b/i.test(text) ? { film: newFor } : {})
-    : { song: state.current, label: songWide ? null : context?.label, mix: mixContext };
+  const film = newFor ?? project();
+  const ctx = fresh ? (film && /^neuer song\b/i.test(text) ? { film } : {})
+    : state.current ? { song: state.current, label: songWide ? null : context?.label, mix: mixContext }
+    : project() ? { film: project() } : {};
   if (!send({ type: "chat.send", text, context: ctx })) return;
   blip("send");
   $("#chat-text").value = "";
@@ -270,7 +277,7 @@ function draft(text, focusEnd = true) {
 }
 
 // "Neuer Song": fresh conversation (Claude forgets the old song), then a prefilled prompt.
-// The "+" of a film, and a film just made with "+ Neuer Film", start a new song in that film.
+// In a film (the film bar), and for a film just made with "+ Neuer Film", the song goes into that film.
 function startNew(text, film = null) {
   const c = state.chat || {};
   if (!state.connected || !c.available || c.busy || pausedNow(c)) return;
@@ -283,7 +290,11 @@ function startNew(text, film = null) {
   draft(text);
 }
 
-const newSong = () => startNew(NEW_SONG);
+function newSong() {
+  const p = project();
+  if (p) startNew(`Neuer Song für „${projectTitle(p)}“: `, p);
+  else startNew(NEW_SONG);
+}
 
 export function initChat() {
   log = $("#chat-log");
@@ -320,6 +331,7 @@ export function initChat() {
     send({ type: "chat.stop" });
   });
   $("#btn-newsong").addEventListener("click", newSong);
+  $("#btn-stage-newsong").addEventListener("click", newSong);
   on("newsong", ({ film, title }) => startNew(`Neuer Song für „${title}“: `, film));
   $("#btn-newchat").addEventListener("click", () => {
     if (state.chat?.busy) return;
@@ -405,7 +417,10 @@ export function initChat() {
   on("song:select", () => {
     context = null;
     renderContext();
+    renderControls();
   });
+  on("project", renderContext);
+  on("films", renderContext); // a film's title comes from film.md
   renderContext();
   renderControls();
 }

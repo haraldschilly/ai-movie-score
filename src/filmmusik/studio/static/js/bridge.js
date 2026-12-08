@@ -1,7 +1,7 @@
 // The bridge: top block row, system status LEDs, song title, master button,
 // error banner, left-arm toggles (follow, palette, sounds, engineer) and the clock.
 
-import { api, currentSong, emit, filmOf, on, savePrefs, songUrl, state } from "./core.js";
+import { api, currentSong, emit, filmOf, on, project, projectTitle, savePrefs, songUrl, state } from "./core.js";
 import { blip } from "./sfx.js";
 import { describeMix } from "./mixer.js";
 import { $, $$, ask, el, pad, upper } from "./ui.js";
@@ -102,6 +102,7 @@ export function initBridge() {
   on("song:select", renderSong);
   on("song:update", renderSong);
   on("films", () => renderSong(currentSong())); // the film's title comes from film.md
+  on("project", () => renderSong(currentSong()));
   on("engraving", () => renderSong(currentSong()));
   on("mastering", () => renderSong(currentSong()));
   on("status", renderLeds);
@@ -160,7 +161,7 @@ export function openChat() {
   $("#btn-chat").classList.remove("blink");
 }
 
-export function followLatest() {
+function followLatest() {
   const latest = [...state.songs.values()].sort((a, b) => b.mtime - a.mtime)[0];
   if (latest) emit("follow", latest.name);
 }
@@ -180,8 +181,21 @@ function renderLeds() {
   );
 }
 
+/** No song open (an empty film): the film's name on top and a hint card instead of the views. */
+function renderEmpty() {
+  const p = project();
+  document.body.classList.add("no-song");
+  $("#song-title").textContent = upper(projectTitle(p));
+  $("#song-meta").textContent = upper(p ? "Film · noch kein Stück" : "noch kein Stück");
+  for (const id of ["#hd-bpm", "#hd-bars", "#hd-sec"]) $(id).textContent = "--";
+  $("#stage-alert").classList.remove("show");
+  $("#stage-empty .head").textContent = p ? "Noch kein Stück in diesem Film." : "Noch keine Einzelstücke.";
+  document.title = `${projectTitle(p)} · Klangbrücke`;
+}
+
 function renderSong(song) {
-  if (!song) return;
+  if (!song) return state.connected ? renderEmpty() : undefined;
+  document.body.classList.remove("no-song");
   $("#song-title").textContent = upper(song.title);
   const film = filmOf(song);
   const meta = [film ? `Film: ${film.title}` : null, song.key, song.time, song.tempo_text].filter(Boolean).map(upper).join(" · ");
