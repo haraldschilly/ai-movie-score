@@ -47,12 +47,14 @@ from claude_agent_sdk import (
 )
 
 from .. import lysafe
-from ..tools import FILM_NOTES, FILM_NOTES_MAX, FILM_RE, NAME_RE, ROOT, SONGS, film_info, film_of, films, song_id
+from ..tools import (FILM_NOTES, FILM_NOTES_MAX, FILM_RE, NAME_RE, ROOT, SONGS, film_info, film_of, films,
+                     read_film_notes, song_id)
 from . import actions, library, limits
 from .engrave import STUDIO, read_json, write_json
 
 HISTORY = STUDIO / "chat.json"
 MAX_HISTORY = 200
+FILM_BRIEF_MAX = 6000  # characters of film.md in every message about a film (the file may hold 20 kB)
 TOOLS = ["Read", "Glob", "Grep", "Write", "Edit"]  # built-in tools; no Bash: the studio tools below instead
 SERVER = "studio"
 STUDIO_PREFIX = f"mcp__{SERVER}__"
@@ -77,9 +79,18 @@ Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Desh
   wenn der Song zu einem Film gehört, `songs/<film>/<name>.ly`. Die Filmmappe
   `songs/<film>/film.md` darfst du auch schreiben (siehe „Filme“ in AGENTS.md).
 - Bei den Studio-Werkzeugen heißt ein Song im Film `<film>/<name>`, z. B. `nachtwald/01-vorspann`.
-- Beginnt die Nachricht mit „Neuer Film“, legt das Kind einen neuen Film an: Ordnername und, wenn
-  es etwas über den Film erzählt, `film.md`; dann das erste Stück. Steht in [Studio: …] ein Film,
-  kommt ein neues Stück in dessen Ordner, nummeriert nach den Stücken, die schon da sind.
+- Filme legt das Kind meist selbst mit dem Knopf „+ Neuer Film“ an: Das Studio macht dann den Ordner
+  und die `film.md` mit dem, was das Kind eingetragen hat. Tippt es stattdessen „Neuer Film: …“,
+  legst du Ordner und `film.md` nach der Vorlage in AGENTS.md an; dann das erste Stück.
+  Steht in [Studio: …] ein Film, kommt ein neues Stück in dessen Ordner, nummeriert nach den
+  Stücken, die schon da sind.
+- Gehört die Nachricht zu einem Film, steht seine Filmmappe direkt unter der Zeile [Studio: …]
+  (zwischen „--- Filmmappe …“ und „--- Ende Filmmappe ---“). Halte dich an „Klang für alle Stücke“,
+  damit alle Stücke des Films zusammenpassen. Steht dort „noch offen“, legst du es beim ersten
+  Stück selbst fest und trägst es in die `film.md` ein (Read, dann Edit).
+- Die Filmmappe auszufüllen ist für das Kind **freiwillig**. Eine leere oder halbleere Mappe ist in
+  Ordnung: Frag nicht extra nach Titel, Handlung oder Stimmung. Erzählt das Kind von selbst etwas
+  über den Film, ergänzt du die Mappe.
 - Ablauf für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann `mcp__studio__render_song`, dann
   `mcp__studio__save_take`.
 - Die fertige MP3 holt sich das Kind im Studio mit dem Knopf „MP3 herunterladen“ oben bei der
@@ -98,6 +109,18 @@ FRIENDLY_ERRORS = {
     "rate_limit": "Claude braucht eine kurze Pause. Versuch es in ein paar Minuten nochmal.",
 }
 OFFLINE = "Die Kommunikation ist gerade nicht verfügbar. Das Studio funktioniert trotzdem."
+
+
+def film_brief(film: str) -> str | None:
+    """The film's film.md for the prompt, so Claude has it with every message about the film."""
+    text = read_film_notes(film) if isinstance(film, str) and FILM_RE.match(film) else None
+    if text is None or not text.strip():
+        return None
+    text = text.strip()
+    if len(text) > FILM_BRIEF_MAX:
+        text = text[:FILM_BRIEF_MAX].rstrip() + "\n… (gekürzt, die ganze Datei liest du mit Read)"
+    return (f"--- Filmmappe songs/{film}/film.md (gilt für alle Stücke dieses Films) ---\n"
+            f"{text}\n--- Ende Filmmappe ---")
 
 
 # --- Kindersicherung ---------------------------------------------------------------
@@ -686,24 +709,29 @@ class Chat:
     def _prompt(self, text: str, context: dict[str, Any]) -> str:
         song, film = context.get("song"), context.get("film")
         parts = []
+        about = None  # the film this message is about: its film.md travels with it
         if isinstance(song, str) and library.ID_RE.match(song):
             info = film_info(film_of(song)) if film_of(song) else None
             if info:
-                notes = f"Filmmappe songs/{info['name']}/film.md" if info["notes"] else "noch ohne film.md"
+                about = info["name"]
+                notes = "Filmmappe steht unten" if info["notes"] else "noch ohne film.md"
                 parts.append(f"Song „{song}“ (songs/{song}.ly) aus dem Film „{info['title']}“ ist im "
-                             f"Studio offen ({notes})")
+                             f"Studio offen ({notes}: songs/{info['name']}/film.md)")
             else:
                 parts.append(f"Song „{song}“ (songs/{song}.ly) ist im Studio offen")
         elif isinstance(film, str) and FILM_RE.match(film):
             info = film_info(film)
-            notes = f", Filmmappe songs/{film}/film.md" if info["notes"] else ", noch ohne film.md"
-            parts.append(f"Film „{info['title']}“ gewählt: neue Stücke kommen nach songs/{film}/{notes}")
+            about = film
+            notes = "Filmmappe steht unten" if info["notes"] else "noch ohne film.md"
+            parts.append(f"Film „{info['title']}“ gewählt: neue Stücke kommen nach songs/{film}/ "
+                         f"({notes}: songs/{film}/film.md)")
         if context.get("label"):
             parts.append(f"angeklickt: {context['label']}")
         if context.get("mix"):
             parts.append(f"Mischpult: {context['mix']}")
         head = f"[Studio: {'; '.join(parts)}]" if parts else "[Studio: kein Song offen]"
-        return f"{head}\n{text}"
+        brief = film_brief(about) if about else None
+        return f"{head}\n{brief}\n\n{text}" if brief else f"{head}\n{text}"
 
     async def close(self) -> None:
         if self.task and not self.task.done():
