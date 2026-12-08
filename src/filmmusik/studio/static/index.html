@@ -104,8 +104,11 @@
     <div class="stage-body">
       <div class="stage-empty" id="stage-empty">
         <span class="num">00</span>
-        <p>Noch kein Stück in diesem Film.</p>
-        <p class="hint">Klick auf „+ Neuer Song“ oder erzähl Claude im Chat, was in deiner Szene passiert.</p>
+        <p class="head">Noch kein Stück in diesem Film.</p>
+        <p class="hint">Erzähl Claude, was in deiner Szene passiert. Dann schreibt Claude das erste Stück.</p>
+        <button class="newsong" id="btn-stage-newsong" type="button" aria-disabled="true"
+                data-tip="Neuer Song: Claude fängt ein neues Gespräch an und schreibt das erste Stück für diesen Film.">
+          <span class="plus">+</span><span class="label">Neuer Song</span></button>
       </div>
       <section class="view view-score show" id="view-score" aria-label="Partitur">
         <div class="standby"><span class="num">47</span>Partitur wird geladen</div>

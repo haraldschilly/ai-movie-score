@@ -189,7 +189,7 @@ function renderEmpty() {
   $("#song-meta").textContent = upper(p ? "Film · noch kein Stück" : "noch kein Stück");
   for (const id of ["#hd-bpm", "#hd-bars", "#hd-sec"]) $(id).textContent = "--";
   $("#stage-alert").classList.remove("show");
-  $("#stage-empty p").textContent = p ? "Noch kein Stück in diesem Film." : "Noch keine Einzelstücke.";
+  $("#stage-empty .head").textContent = p ? "Noch kein Stück in diesem Film." : "Noch keine Einzelstücke.";
   document.title = `${projectTitle(p)} · Klangbrücke`;
 }
 

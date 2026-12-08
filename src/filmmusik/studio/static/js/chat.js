@@ -226,6 +226,7 @@ function renderControls() {
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
   $("#btn-newsong").setAttribute("aria-disabled", String(blocked));
+  $("#btn-stage-newsong").setAttribute("aria-disabled", String(blocked)); // the same, on the empty film's card
   // "Schneller" & co. change the open song: nothing to change in an empty film
   for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked || !state.current));
   renderMeter(c);
@@ -330,6 +331,7 @@ export function initChat() {
     send({ type: "chat.stop" });
   });
   $("#btn-newsong").addEventListener("click", newSong);
+  $("#btn-stage-newsong").addEventListener("click", newSong);
   on("newsong", ({ film, title }) => startNew(`Neuer Song für „${title}“: `, film));
   $("#btn-newchat").addEventListener("click", () => {
     if (state.chat?.busy) return;

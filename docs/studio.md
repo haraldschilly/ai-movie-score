@@ -382,17 +382,20 @@ Beispiele) zählen dabei als eigener Eintrag „Einzelstücke“.
 
 - **Film-Balken** über „+ Neuer Song“: Titel des gewählten Films (erste `# `-Zeile der `film.md`,
   sonst der Ordnername) und Zahl seiner Stücke; die Zahl im linken Arm ist dieselbe. Ein Klick macht
-  aus der Songliste die **Filmliste**: alle Filme, dann „Einzelstücke“, zuletzt „+ Neuer Film“, jeweils
-  mit Zahl der Stücke und dem Anfang der Handlung als Tooltip. Ein Klick auf einen Film wechselt
-  dorthin, Esc oder ein zweiter Klick auf den Balken schließt die Liste.
+  aus der Songliste die **Filmliste**: alle Filme, dann etwas abgesetzt „Einzelstücke“, zuletzt
+  „+ Neuer Film“, jeweils mit Zahl der Stücke und dem Anfang der Handlung als Tooltip; der gewählte
+  Film ist hell und trägt links einen Punkt. Solange die Liste offen ist, tritt „+ Neuer Song“ zur
+  Seite, und die Liste hängt wie eine LCARS-Klammer in Balkenfarbe am Balken (`.film-menu`). Ein
+  Klick auf einen Film wechselt dorthin, Esc oder ein zweiter Klick auf den Balken schließt die
+  Liste. Mit der Tastatur geöffnet, steht der Fokus gleich auf dem gewählten Film.
 - **Gemerkt im Browser** (`localStorage`): der gewählte Film (`project`) und pro Film der zuletzt
   offene Song (`lastIn`). Beim Wechsel öffnet das Studio diesen Song, sonst den zuletzt geänderten.
   Beim Start bleibt es im gemerkten Film (mit „Folgen“ dort beim zuletzt geänderten Song).
 - **Der offene Song gehört immer zum gewählten Film.** Springt „Folgen“ zu einem Song in einem
   anderen Film (Claude arbeitet dort), wechselt der Film mit, und der Balken blinkt kurz.
-- **Leerer Film** (z. B. frisch angelegt): kein offener Song. Die Liste sagt „Noch kein Stück“, die
-  Bühne zeigt statt Partitur und Code eine Hinweiskarte (`body.no-song`), Mischpult und Ticker sind
-  leer, die Schnellknöpfe („Schneller“ …) gesperrt. Eine Nachricht an Claude trägt dann den Film als
+- **Leerer Film** (z. B. frisch angelegt): kein offener Song. Die Liste zeigt eine gestrichelte
+  Platzhalter-Zeile „01 · Erstes Stück“, die Bühne statt Partitur und Code eine Hinweiskarte mit
+  eigenem Knopf „+ Neuer Song“ (`body.no-song`, `#stage-empty`), Mischpult und Ticker sind leer, die Schnellknöpfe („Schneller“ …) gesperrt. Eine Nachricht an Claude trägt dann den Film als
   Bezug (`context.film`), der Chip über dem Eingabefeld zeigt „Film · …“.
 - **„+ Neuer Song“** beginnt in einem Film ein frisches Gespräch „Neuer Song für „…“: “ und schickt
   den Film als Bezug mit; die Kontextzeile sagt Claude dann, in welchen Ordner das Stück gehört. In
