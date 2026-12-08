@@ -29,7 +29,7 @@ Das Kind kennt kein Terminal, kein Git und keine Fachbegriffe. Daraus folgt:
 Egal, was die erste Nachricht ist (auch nur „hallo“ oder gleich ein Musikwunsch):
 
 1. Führe **`uv run check`** aus, ohne vorher zu fragen. Der Befehl prüft alles, lädt fehlende
-   Teile selbst (SoundFont; FluidSynth auf Windows) und listet die vorhandenen Songs.
+   Teile selbst (SoundFont; FluidSynth auf Windows) und listet die vorhandenen Songs und Filme.
 2. Steht dort `NOCH NICHT BEREIT`: Repariere es nach „Einrichtung“ unten, dann nochmal `uv run check`.
    Schlägt schon `uv` selbst fehl („command not found“), ist uv nicht installiert: siehe unten.
 3. Ist alles bereit und die erste Nachricht war **kein** konkreter Wunsch, begrüße kurz und erklär
@@ -39,6 +39,7 @@ Egal, was die erste Nachricht ist (auch nur „hallo“ oder gleich ein Musikwun
    > Videoprogramm. Zum Beispiel: „20 Sekunden gruselige Musik, jemand schleicht durch einen
    > dunklen Keller.“
 
+   Gibt es schon Filme (siehe „Filme“ unten), nenn sie zuerst („Weiter an *Die Nacht im Wald*?“).
    Gibt es schon Songs, nenn sie und biete an, einen davon vorzuspielen oder zu ändern
    (fertige MP3s der Beispiele liegen in `examples/`).
 4. War die erste Nachricht schon ein Wunsch, leg direkt los (Ablauf unten), ohne Begrüßungsrede.
@@ -60,6 +61,51 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
   `uv run render` und `git` nimmst du die Studio-Werkzeuge `mcp__studio__render_song`,
   `mcp__studio__save_take`, `mcp__studio__song_history` … (genau mit diesen Namen, siehe `docs/studio.md`). Wird etwas abgelehnt, versuch es nicht anders.
 
+## Filme (Projekte)
+
+Oft entstehen mehrere Stücke für denselben Film. Dafür gibt es **Film-Ordner**:
+
+```
+songs/nachtwald/film.md            Filmmappe (optional)
+songs/nachtwald/01-vorspann.ly     -> output/nachtwald/01-vorspann.mp3 + .pdf
+songs/nachtwald/02-verfolgung.ly   -> output/nachtwald/02-verfolgung.mp3 + .pdf
+```
+
+Songs direkt in `songs/` sind **Einzelstücke** (wie die Beispiele) und bleiben, wo sie sind.
+
+- **Zuordnen:** Gibt es schon Filme (`uv run check` listet sie) oder erzählt das Kind von seinem
+  Film, frag mit (als eine deiner höchstens 2 Fragen): „Gehört das zu deinem Film *Die Nacht im
+  Wald* oder ist es ein neuer Film?“ Ein einzelnes Stück ohne Film wird ein Einzelstück.
+- **Neuer Film:** ein Ordner `songs/<film>/`, Name kurz, klein, ohne Umlaute und Leerzeichen und
+  nicht wie ein vorhandener Song (`nachtwald`, `piratenschatz`). Er entsteht mit dem ersten Stück
+  oder der Filmmappe. Keine Unterordner im Film.
+- **Filmmappe `film.md` (optional):** Schreib sie, wenn das Kind etwas über den ganzen Film erzählt
+  (Handlung, wie alles klingen soll); frag nicht extra danach. Die erste `# `-Zeile ist der Titel,
+  den Studio und `check` zeigen. Vorlage:
+  ```markdown
+  # Die Nacht im Wald
+
+  ## Worum geht es?
+  Zwei Freunde verlaufen sich im Wald. Es wird dunkel, aber am Ende finden sie heim.
+
+  ## Klang für alle Stücke
+  - Besetzung: Flöte, Streicher, Harfe, Pauken
+  - Grundstimmung: geheimnisvoll, am Ende warm
+  - Tonart und Tempo: d-Moll, eher ruhig (60–90)
+  ```
+- **Vor jedem Stück eines Films** liest du seine `film.md` (falls vorhanden) und hältst dich an
+  „Klang für alle Stücke“, damit die Stücke zusammenpassen. Erzählt das Kind Neues über den Film,
+  ergänzt du die Mappe.
+- **Namen:** Stücke nach der Reihenfolge im Film nummerieren (`01-vorspann.ly`, `02-verfolgung.ly`),
+  dann ist der Ordner sortiert wie der Film. Derselbe Name in zwei Filmen ist erlaubt.
+- **Rendern:** `uv run render nachtwald/02-verfolgung` (ein Stück) oder `uv run render nachtwald`
+  (der ganze Film). Die MP3s liegen zusammen in `output/nachtwald/`; diesen Ordner kann das Kind
+  als Ganzes ins Videoprogramm ziehen.
+- **Sichern:** `git add songs/nachtwald/02-verfolgung.ly songs/nachtwald/film.md` (die Mappe nur,
+  wenn sie neu oder geändert ist), Nachricht `nachtwald/02-verfolgung: <was sich geändert hat>`.
+- **Einzelstück in einen Film verschieben** nur auf Wunsch: `git mv songs/x.ly songs/<film>/x.ly`,
+  dann neu rendern (die alte MP3 in `output/` bleibt liegen).
+
 ## Ablauf für ein Stück
 
 1. **Kurz nachfragen**, wenn etwas fehlt. Höchstens 2 Fragen auf einmal, mit Vorschlägen zum Auswählen:
@@ -72,17 +118,19 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
 2. **Länge berechnen:** `Takte = Sekunden × Tempo / 60 / Schläge pro Takt`.
    Beispiel: 20 s bei 4/4 und Tempo 96 → 20 × 96 / 60 / 4 = 8 Takte. Die Rechnung kommt als
    Kommentar in den Kopf der Datei.
-3. **`songs/<name>.ly` schreiben** nach den Regeln unten. Der Dateiname ist kurz, kleingeschrieben,
-   ohne Umlaute und Leerzeichen (`verfolgung.ly`, `geist-im-keller.ly`). Überschreib nie einen
-   fremden Song ungefragt; im Zweifel neuer Name.
-4. **Rendern und abspielen:** `uv run render <name> --open`. `--open` startet die MP3 im
-   Standard-Player, damit das Kind sofort hört. Ohne Lautsprecher/Desktop (z. B. per SSH) `--open` weglassen.
+3. **`songs/<name>.ly` schreiben** (im Film: `songs/<film>/<name>.ly`, vorher `film.md` lesen)
+   nach den Regeln unten. Der Dateiname ist kurz, kleingeschrieben, ohne Umlaute und Leerzeichen
+   (`verfolgung.ly`, `geist-im-keller.ly`). Überschreib nie einen fremden Song ungefragt; im
+   Zweifel neuer Name.
+4. **Rendern und abspielen:** `uv run render <name> --open` (im Film: `<film>/<name>`). `--open`
+   startet die MP3 im Standard-Player, damit das Kind sofort hört. Ohne Lautsprecher/Desktop
+   (z. B. per SSH) `--open` weglassen.
 5. **Prüfen:** Ist das Rendern ohne Fehler durchgelaufen, stimmt die Länge in der Ausgabe ungefähr?
    Bei LilyPond-Fehlern (`songs/x.ly:Zeile:Spalte: error`) selbst beheben und neu rendern.
    Dem Kind keine Fehlermeldungen zeigen, außer es fragt.
 6. **Antworten**, kurz:
-   - wo die Dateien liegen: der volle Pfad des Ordners `output/` (steht in der Ausgabe als `Ordner:`),
-     dort `<name>.mp3` (für den Film) und `<name>.pdf` (die Noten),
+   - wo die Dateien liegen: der volle Pfad des Ordners `output/` bzw. `output/<film>/` (steht in
+     der Ausgabe als `Ordner:`), dort `<name>.mp3` (für den Film) und `<name>.pdf` (die Noten),
    - in 2–3 Sätzen, was in der Musik passiert („Am Anfang schleichen die tiefen Streicher, ab
      Sekunde 12 kommen die Pauken dazu …“),
    - **ein** Vorschlag, was das Kind ausprobieren kann, entweder mit dir („Sag mir, ob es
@@ -92,7 +140,8 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
    (`verfolgung-2.ly`). Hat das Kind die Datei selbst bearbeitet, lies sie neu, bevor du änderst,
    und lobe, was es ausprobiert hat.
 8. **Sichern:** Ist der Ordner ein Git-Repo, committe nach jedem gelungenen Stück die `.ly`-Datei
-   lokal (`git add songs/<name>.ly && git commit -m "<name>: <was sich geändert hat>"`).
+   lokal (`git add songs/<name>.ly && git commit -m "<name>: <was sich geändert hat>"`;
+   im Film siehe „Filme“ oben).
    So kann man später „die Version von gestern“ zurückholen. Nicht pushen, außer ein
    Erwachsener sagt es. Kein Git? Dann einfach weglassen.
 
@@ -184,13 +233,19 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - Python-Projekt mit **uv**. Befehle (aus jedem Ordner im Repo):
   - `uv run check [--no-download]`: Einrichtung prüfen und fehlende Teile laden. Exit-Code 0 = bereit.
   - `uv run render [songs …] [--open] [--soundfont PATH] [--lufs -16]`: Songs als Name (`band`),
-    Datei (`songs/band.ly`) oder Muster; ohne Angabe alle.
+    Song im Film (`nachtwald/01-vorspann`), ganzer Film (`nachtwald`), Datei (`songs/band.ly`) oder
+    Muster (`nachtwald/*`); ohne Angabe alle, auch die in Filmen. Ein Name, den es nur in einem
+    Film gibt, wird gefunden; gibt es ihn in mehreren, verlangt `render` den Film dazu.
   - `uv run pytest`: Tests (ca. 5 s). Prüft jeden Song (Regeln oben, LilyPond ohne Warnungen,
     kein Scheme-Code) und die Sicherheitsregeln (`lysafe.py`, Chat-Positivliste, Server).
     Nach einem neuen Song oder einer Änderung an `src/` laufen lassen.
     GitHub führt sie bei jedem Push auf `main` und in jedem PR aus (`.github/workflows/tests.yml`).
   - `uv run studio [--port 8765] [--no-browser]`: Studio-Oberfläche „Klangbrücke“ (nur 127.0.0.1).
-- Code: `src/filmmusik/tools.py` (Programme finden/laden, Repo-Pfade), `render.py` (Pipeline),
+- Song-ID: Pfad unter `songs/` ohne `.ly`, immer mit `/` (`band`, `nachtwald/01-vorspann`); die
+  Ausgabe spiegelt sie (`output/<id>.mp3`). Intern (Lock, Arbeitsordner, Studio-Cache, URLs) gilt die
+  flache Form mit `~` (`nachtwald~01-vorspann`). Helfer: `tools.all_songs()`, `song_id()`,
+  `song_file()`, `films()`.
+- Code: `src/filmmusik/tools.py` (Programme finden/laden, Repo-Pfade, Songs und Filme), `render.py` (Pipeline),
   `check.py`, `studio/` (Studio: Server, Vorschau, Chat, Oberfläche in `studio/static/`;
   Vendor-Bundles neu bauen in `web-vendor/`, siehe `docs/studio.md`). Ablauf: LilyPond → PDF + MIDI → FluidSynth (SoundFont, 48 kHz) → ffmpeg: Stille am
   Ende kürzen, Lautheit messen (EBU R128), auf −16 LUFS anheben, Limiter bei ca. −2 dBFS → MP3
@@ -200,7 +255,8 @@ Schlagzeug kommt als `\new DrumStaff` mit `\drummode` (`bd` Bassdrum, `sn` Snare
 - SoundFont: `soundfonts/GeneralUser-GS.sf2` (automatisch), sonst die erste `.sf2` in `soundfonts/`.
 - Externe Programme laufen mit `cwd` = Repo und relativen Pfaden (robust bei Leerzeichen/Umlauten
   in Windows-Benutzerordnern). Ausgaben sind UTF-8, auch auf der Windows-Konsole.
-- **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen.
+- **Nicht einchecken:** `output/`, `tools/`, `soundfonts/*.sf2`. Eingecheckt werden die `.ly`-Quellen
+  und die Filmmappen (`songs/<film>/film.md`).
   `examples/` enthält fertige MP3/PDF der Beispielsongs plus den Prompt dazu (`<name>.txt`), als Demo
   zum Reinhören ohne Einrichtung. Dort nur auf ausdrücklichen Wunsch eines Erwachsenen etwas ändern.
 - Hintergrund und Entscheidungen: `docs/` (Werkzeugwahl, Mastering, Studio, Strudel, KI-Musikgeneratoren).
