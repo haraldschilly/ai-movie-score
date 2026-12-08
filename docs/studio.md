@@ -186,10 +186,10 @@ Song, angeklickter Note und Mischpult).
 | Werkzeug | macht | Parameter |
 |---|---|---|
 | `render_song` | `uv run render <song>` (MP3 + PDF) | `song`, optional `lufs` (−30 … −6) |
-| `save_take` | `git add` + `git commit` nur dieser Datei (bei einem Song im Film dazu seine `film.md`) | `song`, `message` |
-| `song_history` | `git log` eines Songs oder von `songs/` | optional `song`, `count` (1–50) |
+| `save_take` | in der Werkstatt `git add` + `git commit` nur dieser Datei (bei einem Song im Film dazu seine `film.md`) | `song`, `message` |
+| `song_history` | `git log` der Werkstatt, für einen Song oder alle | optional `song`, `count` (1–50) |
 | `song_diff` | `git diff` eines Songs, ungesichert oder gegen eine Version | `song`, optional `revision` |
-| `old_song_version` | `git show <revision>:songs/<song>.ly` | `song`, `revision` |
+| `old_song_version` | `git show <revision>:<song>.ly` | `song`, `revision` |
 | `check_setup` | `uv run check --no-download` | – |
 
 Jedes Werkzeug startet genau ein Programm mit einer Argumentliste, die `actions.py` selbst baut
@@ -197,8 +197,28 @@ Jedes Werkzeug startet genau ein Programm mit einer Argumentliste, die `actions.
 lesen müsste: Pipes, `;`, `#`, `$(…)`, Platzhalter oder Zeilenumbrüche in einer Commit-Nachricht
 sind einfach Text. Geprüft werden nur die Parameter: `song` muss ein vorhandener Song in `songs/`
 sein (im Film als `<film>/<name>`), `revision` ist `HEAD`, `HEAD~2`, `HEAD^` oder eine Commit-Nummer (nie etwas, das git als Option
-liest), `save_take` committet mit `-- songs/<song>.ly` nur diese Datei (im Film plus
-`songs/<film>/film.md`), auch wenn anderes vorgemerkt ist.
+liest), `save_take` committet mit `-- <song>.ly` nur diese Datei (im Film plus
+`<film>/film.md`), auch wenn anderes vorgemerkt ist.
+
+**Werkstatt.** Die vier Verlaufs-Werkzeuge arbeiten nicht im Code-Repo, sondern in der Werkstatt
+(`werkstatt.py`): ein eigenes Git mit dem Ordner `.werkstatt/` und `songs/` als Arbeitsordner
+(`git --git-dir=../.werkstatt --work-tree=.`, aufgerufen in `songs/`). Sie hat kein GitHub dahinter.
+Das Code-Repo ignoriert eigene Songs (`.gitignore`: `songs/*`; die Beispiele und `songs/test/` sind
+schon eingecheckt und bleiben es). So landen Songs nie mehr auf einem Feature-Branch oder in einem
+PR, und die Kinder behalten trotzdem „die Version von gestern“.
+- Sie entsteht beim ersten Sichern oder Nachschauen, mit allen Songs, wie sie gerade sind
+  („Werkstatt eröffnet …“). Der Song, der dabei gesichert wird, bekommt seinen eigenen Commit mit
+  seiner Nachricht. Sie braucht nur das Programm Git, kein geklontes Repo: Auch ein ZIP-Download
+  hat einen Verlauf.
+- Sie nimmt nur `.ly` und `film.md` auf (`.werkstatt/info/exclude`). Die `.gitignore` des Code-Repos
+  liegt außerhalb ihres Arbeitsordners und gilt für sie nicht.
+- Commit-Signaturen sind dort aus (`commit.gpgsign=false`), ohne Git-Namen unterschreibt
+  „Klangbrücke-Studio“. Den Ordner `.werkstatt/` liest der Chat nicht (wie `.git`).
+- Im Terminal: `uv run sichern <song|film> "<nachricht>"`, `uv run verlauf [<song> [<version>]]`.
+- Git überschreibt ignorierte Dateien ohne Rückfrage, etwa beim Wechsel auf einen alten Branch, auf
+  dem ein Song gleichen Namens eingecheckt war. Was in der Werkstatt gesichert ist, bleibt dort.
+- Eigene Songs, die vor der Werkstatt schon im Code-Repo eingecheckt waren, bleiben dort, bis ein
+  Erwachsener sie mit `git rm --cached` herausnimmt. Ihr alter Verlauf steht nur im Code-Repo.
 Vorher gab es eine Positivliste für Shell-Befehle; die musste bash nachahmen, und jede Abweichung
 war eine Lücke (zuletzt `#` als Kommentar, siehe #11). Deshalb ist die Shell ganz weg.
 

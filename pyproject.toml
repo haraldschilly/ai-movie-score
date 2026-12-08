@@ -18,6 +18,8 @@ dependencies = [
 render = "filmmusik.render:main"
 check = "filmmusik.check:main"
 studio = "filmmusik.studio.server:main"
+sichern = "filmmusik.werkstatt:sichern_main"
+verlauf = "filmmusik.werkstatt:verlauf_main"
 
 [build-system]
 requires = ["hatchling"]

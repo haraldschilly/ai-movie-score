@@ -70,7 +70,8 @@ Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Desh
 - **Hier gibt es keine Shell und keine Befehle.** Statt `uv run …` und `git …` nimmst du die
   Studio-Werkzeuge (genau mit diesen Namen):
   - `mcp__studio__render_song` (song): macht MP3 und Noten-PDF, wie `uv run render <name>`.
-  - `mcp__studio__save_take` (song, message): sichert den Song im Verlauf (git add + commit).
+  - `mcp__studio__save_take` (song, message): sichert den Song im Verlauf (die Werkstatt, sie
+    bleibt auf diesem Computer).
   - `mcp__studio__song_history` (song, count), `mcp__studio__song_diff` (song, revision),
     `mcp__studio__old_song_version` (song, revision): frühere Versionen ansehen, z. B. für
     „die Version von gestern“.
@@ -137,9 +138,13 @@ def _inside(path: str | None, base: Path) -> Path | None:
     return p
 
 
+PRIVATE = (".git", ".werkstatt")
+
+
 def _private(p: Path) -> bool:
-    """Inside the repo, but not for the chat: git's own folder (config may hold a token)."""
-    return any(part.casefold() == ".git" for part in p.relative_to(ROOT.resolve()).parts)  # .GIT on macOS too
+    """Inside the repo, but not for the chat: git's own folder (config may hold a token) and the
+    werkstatt's (the songs' history: song_history and old_song_version read it)."""
+    return any(part.casefold() in PRIVATE for part in p.relative_to(ROOT.resolve()).parts)  # .GIT on macOS too
 
 
 def _in_film(p: Path) -> bool:
@@ -263,7 +268,7 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
     if name in ("Read",):
         p = _inside(data.get("file_path"), ROOT)
         if p and _private(p):
-            return "Den Git-Ordner liest du im Studio nicht; für den Verlauf gibt es song_history."
+            return "Die Git-Ordner liest du im Studio nicht; für den Verlauf gibt es song_history."
         return None if p else "Im Studio darfst du nur Dateien im Repo lesen."
     if name in ("Glob", "Grep"):
         path = data.get("path")
@@ -273,7 +278,7 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
             return ("Suchmuster im Studio nur in einfacher Form: *.ly, songs/*.ly, songs/**/*.ly, "
                     "**/*.md oder ein Dateiname.")
         ok = path is None or (inside and not _private(inside))
-        return None if ok else "Im Studio darfst du nur im Repo suchen (nicht im Git-Ordner)."
+        return None if ok else "Im Studio darfst du nur im Repo suchen (nicht in den Git-Ordnern)."
     if name in ("Write", "Edit", "MultiEdit"):
         if _notes_file(data.get("file_path")):
             return _notes_content_problem(name, data)
@@ -369,8 +374,8 @@ TOOL_SPECS = {
     "render_song": ("Macht aus songs/<song>.ly die fertige MP3 und das Noten-PDF (wie uv run render).",
                     _schema({"song": SONG, "lufs": {"type": "number", "description": "Lautheit, Standard -16"}},
                             ["song"])),
-    "save_take": (("Sichert songs/<song>.ly im Verlauf (git add + git commit, nur diese Datei; "
-                   "bei einem Song im Film auch dessen film.md)."),
+    "save_take": (("Sichert songs/<song>.ly im Verlauf der Werkstatt (nur diese Datei; bei einem Song "
+                   "im Film auch dessen film.md). Der Verlauf bleibt auf diesem Computer."),
                   _schema({"song": SONG, "message": {"type": "string", "description": "<song>: was sich geändert hat"}},
                           ["song", "message"])),
     "song_history": ("Zeigt die gesicherten Versionen eines Songs (oder aller Songs ohne song).",
