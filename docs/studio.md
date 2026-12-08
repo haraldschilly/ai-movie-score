@@ -24,7 +24,7 @@ Dann einmal im Terminal `chmod +x "Studio starten.command"` oder per Rechtsklick
 | Bereich | Inhalt |
 |---|---|
 | Kopfreihe | Ansichten PARTITUR / SPUREN / CODE, BPM, Takte, Sekunden, Systemstatus-LEDs, Klanganalyse (Spektrum) |
-| Links | Songliste (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert |
+| Links | Songliste (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert. Mit Filmen gruppiert (siehe „Filme“) |
 | Mitte | Partitur (Klick auf eine Note → Codezeile, Abspielkopf beim Abspielen), Code-Editor, Spuren (Pianoroll + MP3-Wellenform); oben „Master erstellen“ und „MP3 herunterladen“ |
 | Unten links | Transport-Rad: Play/Pause, Anfang, schneller/langsamer anhören, Schleife, Stopp, LIVE/MP3 |
 | Unten Mitte | Mischpult: Pegel 1–6, Fader, Panorama, Stumm, Solo; „An Claude“ übernimmt die Mischung in die Noten. Mit „Technik“ an steht hier stattdessen das Protokoll |
@@ -55,7 +55,7 @@ Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Ent
 - **LIVE** spielt die Vorschau-MIDI im Browser mit [SpessaSynth](https://github.com/spessasus/spessasynth_lib)
   und demselben GeneralUser-GS-SoundFont wie das echte Rendern. Nur hier wirkt das Mischpult.
   Ändert sich der Song beim Abspielen, läuft die Musik an derselben Stelle mit den neuen Noten weiter.
-- **MP3** spielt `output/<name>.mp3`, genau das, was in den Film kommt. Ist die MP3 älter als die
+- **MP3** spielt `output/<name>.mp3` (im Film `output/<film>/<name>.mp3`), genau das, was in den Film kommt. Ist die MP3 älter als die
   `.ly`-Datei, heißt der Knopf „Master neu erstellen“; „Master erstellen“ ruft dasselbe `render` wie
   die CLI auf. **MP3 herunterladen** speichert die Datei mit dem Songtitel als Namen. Weicht das
   Mischpult von der Grundstellung ab, fragt das Studio vorher, ob Claude die Mischung erst in die
@@ -71,20 +71,20 @@ Tastatur: Leertaste = Play/Pause, Pos1 = Anfang, Strg+S = Speichern im Code, Ent
 
 ```
  Claude Desktop ─┐                      ┌─ Browser (LCARS-UI, ES-Module ohne Build-Schritt)
- Studio-Chat ────┼─► songs/*.ly ◄───────┤    Partitur (SVG) · Code (CodeMirror) · Spuren
+ Studio-Chat ────┼─► songs/[film/]*.ly ◄┤    Partitur (SVG) · Code (CodeMirror) · Spuren
  Kind (Editor) ──┘        │             │    Mischpult (SpessaSynth + SF2) · Chat
                           ▼             │          ▲ WebSocket /ws  (Ereignisse, Chat-Stream)
                  watch.py (Polling)     │          │ HTTP /api/…
                           ▼             │          │
-          engrave.py: lilypond --svg → output/.studio/<name>/ (score.svg, score.midi, notes.json)
-          master.py:  python -m filmmusik.render <name> → output/<name>.mp3 + .pdf (unverändert)
+          engrave.py: lilypond --svg → output/.studio/<key>/ (score.svg, score.midi, notes.json)
+          master.py:  python -m filmmusik.render <id> → output/<id>.mp3 + .pdf (wie die CLI)
 ```
 
 | Datei (`src/filmmusik/studio/`) | Aufgabe |
 |---|---|
 | `server.py` | Starlette + uvicorn, Routen, WebSocket, `output/.studio/server.json`, Script `studio` |
 | `hub.py` | verteilt Ereignisse an alle offenen Browser-Tabs (eine Queue pro WebSocket) |
-| `watch.py` | Polling auf `songs/*.ly` und `output/*.mp3` (0,5 s), Vorschau nacheinander setzen |
+| `watch.py` | Polling auf Songs, Filme (`film.md`) und `output/<id>.mp3` (0,5 s), Vorschau nacheinander setzen |
 | `engrave.py` | LilyPond-Vorschau (SVG mit `textedit://`-Links pro Note + MIDI), Fehler mit Zeile/Spalte |
 | `midi.py` | kleiner MIDI-Parser: Tempo- und Taktkarte, Noten pro Spur in Sekunden |
 | `songs.py` | liest Titel, Tonart, Takt, Tempo und Instrumente (deutsche Namen) aus der `.ly` |
@@ -141,18 +141,24 @@ WebSocket (dort gilt kein CORS).
 |---|---|
 | `GET /api/state` | Startzustand: Systemstatus, Songs, laufende Vorschau/Master, Chat |
 | `GET /api/songs` | Songliste mit Zusammenfassung |
+| `GET /api/films` | Filme: `{name, title, notes, summary}` (Titel und erster Absatz aus `film.md`) |
 | `GET /api/songs/{name}` | Zusammenfassung + Quelltext |
 | `PUT /api/songs/{name}` | Speichern `{source, mtime}`; `409` mit aktueller Fassung, wenn die Datei inzwischen geändert wurde |
 | `GET /api/songs/{name}/notes` | `notes.json`: Tempo- und Taktkarte, Spuren mit Noten in Sekunden |
-| `GET /api/songs/{name}/score.svg`, `…/score.midi` | Vorschau aus `output/.studio/<name>/` |
-| `GET /api/songs/{name}/master.mp3` | `output/<name>.mp3`; mit `?download=1` als Download mit dem Songtitel als Dateiname |
+| `GET /api/songs/{name}/score.svg`, `…/score.midi` | Vorschau aus `output/.studio/<key>/` |
+| `GET /api/songs/{name}/master.mp3` | `output/<id>.mp3`; mit `?download=1` als Download mit dem Songtitel als Dateiname |
 | `GET /api/songs/{name}/engrave` | `engrave.json` der letzten Vorschau mit LilyPond-Protokoll (Technik) |
 | `GET /score-fonts/{datei}` | die Textschrift der Partitur (C059) aus der LilyPond-Installation, nur diese vier Dateien |
 | `POST /api/songs/{name}/master` | „Master erstellen“ starten (`202`, oder `409` wenn schon läuft) |
 | `GET /soundfont.sf2` | der SoundFont für LIVE (ein Tag im Browser-Cache) |
 | `WS /ws` | Ereignisse (siehe unten) und Chat |
 
-WebSocket, Server → Browser: `hello` (wie `/api/state`), `status`, `song_added`, `song_removed`,
+`{name}` ist ein Song in URL-Form: `band` oder für einen Song im Film `nachtwald~01-vorspann`
+(`SongConvertor` in `server.py` macht daraus die ID `nachtwald/01-vorspann`; ein Schrägstrich in der
+URL ginge nicht, weil der Server `%2F` vor dem Routing entschlüsselt). Im Browser heißen Songs überall
+mit ihrer ID; nur `songUrl()` in `core.js` setzt das `~` ein.
+
+WebSocket, Server → Browser: `hello` (wie `/api/state`, mit `films`), `status`, `films_changed`, `song_added`, `song_removed`,
 `song_changed`, `engrave_started`, `song_updated` (Vorschau fertig oder Fehler mit Zeile/Spalte),
 `master_started`, `master_log`, `master_done`, `master_updated`, `chat_state`, `chat_delta`,
 `chat_message`, `chat_tool`, `chat_done`, `chat_error`, `pong`.
@@ -168,7 +174,10 @@ Song, angeklickter Note und Mischpult).
 **Keine Shell.** Claude bekommt im Studio kein Bash. Erlaubt sind nur:
 
 - Lesen und Suchen im Repo (Read, Glob, Grep; Pfade außerhalb werden abgelehnt),
-- Schreiben von `songs/<name>.ly` (Write, Edit; klein, ohne Umlaute und Leerzeichen),
+- Schreiben von `songs/<name>.ly` und `songs/<film>/<name>.ly` (Write, Edit; klein, ohne Umlaute
+  und Leerzeichen; ein Film darf nicht heißen wie ein Einzelstück und umgekehrt) und der Filmmappe
+  `songs/<film>/film.md` (nur Text, höchstens 20 kB). Geprüft wird der aufgelöste Pfad: Ein
+  verlinkter Filmordner zählt nicht,
 - die **Studio-Werkzeuge** aus `actions.py`, als Werkzeuge eines eigenen MCP-Servers im selben
   Prozess (`create_sdk_mcp_server`, Name `studio`). Claude ruft sie mit vollem Namen auf
   (`mcp__studio__render_song` …); Studio-Hinweis und `AGENTS.md` nennen sie so, ein Test prüft das:
@@ -176,7 +185,7 @@ Song, angeklickter Note und Mischpult).
 | Werkzeug | macht | Parameter |
 |---|---|---|
 | `render_song` | `uv run render <song>` (MP3 + PDF) | `song`, optional `lufs` (−30 … −6) |
-| `save_take` | `git add` + `git commit` nur dieser Datei | `song`, `message` |
+| `save_take` | `git add` + `git commit` nur dieser Datei (bei einem Song im Film dazu seine `film.md`) | `song`, `message` |
 | `song_history` | `git log` eines Songs oder von `songs/` | optional `song`, `count` (1–50) |
 | `song_diff` | `git diff` eines Songs, ungesichert oder gegen eine Version | `song`, optional `revision` |
 | `old_song_version` | `git show <revision>:songs/<song>.ly` | `song`, `revision` |
@@ -186,8 +195,9 @@ Jedes Werkzeug startet genau ein Programm mit einer Argumentliste, die `actions.
 (`subprocess.run([...])`, kein `bash -c`). Es gibt also keinen Befehlstext mehr, den man wie bash
 lesen müsste: Pipes, `;`, `#`, `$(…)`, Platzhalter oder Zeilenumbrüche in einer Commit-Nachricht
 sind einfach Text. Geprüft werden nur die Parameter: `song` muss ein vorhandener Song in `songs/`
-sein, `revision` ist `HEAD`, `HEAD~2`, `HEAD^` oder eine Commit-Nummer (nie etwas, das git als Option
-liest), `save_take` committet mit `-- songs/<song>.ly` nur diese Datei, auch wenn anderes vorgemerkt ist.
+sein (im Film als `<film>/<name>`), `revision` ist `HEAD`, `HEAD~2`, `HEAD^` oder eine Commit-Nummer (nie etwas, das git als Option
+liest), `save_take` committet mit `-- songs/<song>.ly` nur diese Datei (im Film plus
+`songs/<film>/film.md`), auch wenn anderes vorgemerkt ist.
 Vorher gab es eine Positivliste für Shell-Befehle; die musste bash nachahmen, und jede Abweichung
 war eine Lücke (zuletzt `#` als Kommentar, siehe #11). Deshalb ist die Shell ganz weg.
 
@@ -251,7 +261,9 @@ ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Varian
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neues Gespräch“ (rechter Arm) beginnt
 ein frisches Gespräch, „Stopp“ unterbricht Claude. Die blaue Pill „+ Neuer Song“ über der Songliste
 beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld; Nachrichten, die mit
-„Neuer Song“ anfangen, schicken den offenen Song nicht als Bezug mit. Modell: standardmäßig Opus
+„Neuer Song“ oder „Neuer Film“ anfangen, schicken den offenen Song nicht als Bezug mit. Darunter
+startet „+ Neuer Film“ genauso ein Gespräch für einen neuen Film (Claude legt `songs/<film>/` und,
+wenn das Kind etwas über den Film erzählt, `film.md` an). Modell: standardmäßig Opus
 (`DEFAULT_MODEL` in `chat.py`), ein anderes über die Umgebungsvariable `STUDIO_MODEL`
 (z. B. `STUDIO_MODEL=sonnet uv run studio`).
 
@@ -358,6 +370,23 @@ Hinweis auf „MP3 herunterladen“.
 **Nicht getestet:** Windows und macOS (Startdateien, Ports, Unterprozesse), Firefox und Safari,
 Touch-Bedienung. Fenstergrößen 1920 × 1080, 1366 × 768, 1280 × 800 und 1024 × 700 sind im
 Browser durchgesehen (siehe unten).
+
+## Filme
+
+Ein Film ist ein Ordner `songs/<film>/` mit Stücken und optionaler Filmmappe `film.md` (siehe
+AGENTS.md, „Filme“). Gibt es mindestens einen Film, gruppiert die Songliste: zuerst die
+Einzelstücke, dann ein LCARS-Balken pro Film mit Titel (erste `# `-Zeile der `film.md`, sonst der
+Ordnername), Zahl der Stücke und dem Anfang der Handlung als Tooltip. Ein Klick klappt den Film ein
+(gemerkt im Browser; der offene Song bleibt sichtbar). Das „+“ am Balken beginnt ein frisches
+Gespräch „Neuer Song für „…“: “ und schickt den Film als Bezug mit; die Kontextzeile sagt Claude
+dann, in welchen Ordner das Stück gehört und wo die Filmmappe liegt. Ist ein Song aus einem Film
+offen, nennt die Kontextzeile den Film und seine Filmmappe, und der Kopf über der Partitur zeigt
+„Film: …“. Ohne Filme sieht die Liste aus wie bisher.
+
+Intern heißt jeder Song mit seiner ID (`band`, `nachtwald/01-vorspann`). Vorschau, Lock und
+Arbeitsordner benutzen die flache Form mit `~` (`output/.studio/nachtwald~01-vorspann/`), damit
+zwei Filme mit einem `01-vorspann` sich nie in die Quere kommen. Tests: `tests/test_films.py`
+(CLI) und `tests/test_studio_films.py` (Studio).
 
 ## Bekannte Grenzen
 
