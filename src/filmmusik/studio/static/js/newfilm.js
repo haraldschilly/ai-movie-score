@@ -1,10 +1,10 @@
-// "+ Neuer Film": a small form where everything is optional. The server makes songs/<film>/
-// with its film.md (POST /api/films); the film shows up in the song list and the chat starts
-// its first piece (the same "newsong" event as the "+" of a film).
+// "+ Neuer Film" (last entry of the film list): a small form where everything is optional. The
+// server makes songs/<film>/ with its film.md (POST /api/films); the song list switches to the new,
+// still empty film and the chat starts its first piece (the same "newsong" event as "+ Neuer Song").
 
-import { api, emit, savePrefs, setFilms, state } from "./core.js";
+import { api, emit, on, setFilms, setProject, state } from "./core.js";
 import { blip } from "./sfx.js";
-import { $, el } from "./ui.js";
+import { el } from "./ui.js";
 
 // the buttons; the server takes any short word, so this list is the only place to extend
 const MOODS = ["gruselig", "spannend", "fröhlich", "traurig", "abenteuerlich"];
@@ -27,20 +27,6 @@ function moodButton(mood) {
     },
     mood,
   );
-}
-
-function showFilm(name) {
-  // a film folded earlier under the same name opens up; the new group scrolls into view
-  const folded = state.prefs.folded || [];
-  if (folded.includes(name)) {
-    state.prefs.folded = folded.filter((f) => f !== name);
-    savePrefs();
-  }
-  requestAnimationFrame(() => {
-    for (const g of document.querySelectorAll("#songrows .film-group")) {
-      if (g.dataset.film === name) g.scrollIntoView({ block: "nearest" });
-    }
-  });
 }
 
 function openDialog() {
@@ -85,7 +71,7 @@ function openDialog() {
     }
     const film = r.data.film;
     setFilms(r.data.films);
-    showFilm(film.name);
+    setProject(film.name); // the new film is empty: the stage shows its hint card
     dlg.close();
     blip("done");
     emit("newsong", { film: film.name, title: film.title }); // fresh chat for its first piece
@@ -122,8 +108,5 @@ function openDialog() {
 }
 
 export function initNewFilm() {
-  $("#btn-newfilm").addEventListener("click", () => {
-    if ($("#btn-newfilm").getAttribute("aria-disabled") === "true") return;
-    openDialog();
-  });
+  on("newfilm", openDialog); // the "+ Neuer Film" entry of the film list (songlist.js)
 }

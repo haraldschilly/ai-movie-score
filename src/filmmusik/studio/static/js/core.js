@@ -10,7 +10,6 @@ export const state = {
   chat: { available: false },
   connected: false,
   editorDirty: false,      // unsaved changes in the code editor
-  newBlocked: true,        // chat cannot start something new right now (offline, busy, pause)
   view: "score",
   prefs: loadPrefs(),
 };
@@ -24,10 +23,12 @@ function loadPrefs() {
     split: window.innerWidth >= 1600, // score and code side by side on big screens
     chat: window.innerWidth >= 1200,  // chat column open; folded on small screens
     last: null,
-    folded: [],  // films folded in the song list
+    project: null,  // film the song list shows ("" = Einzelstücke, null = never picked)
+    lastIn: {},     // project -> the song open there last
   };
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem("klangbruecke") || "{}") };
+    const { folded, ...saved } = JSON.parse(localStorage.getItem("klangbruecke") || "{}"); // folded: before the film bar
+    return { ...defaults, ...saved };
   } catch {
     return defaults;
   }
@@ -64,6 +65,31 @@ export const songUrl = (name, file) =>
 export const filmOf = (song) => (song?.film ? state.films.find((f) => f.name === song.film) : null);
 export const currentSong = () => (state.current ? state.songs.get(state.current) : null);
 
+// --- projects: the song list shows one film at a time ("" = the Einzelstücke) -----
+// The open song always belongs to the active project; an empty film has no open song.
+export const projectOf = (name) => state.songs.get(name)?.film ?? "";
+const known = (p) =>
+  p === "" || state.films.some((f) => f.name === p) || [...state.songs.values()].some((s) => s.film === p);
+
+/** The active project; a film whose folder is gone falls back to the open song's one. */
+export function project() {
+  const p = state.prefs.project;
+  if (typeof p === "string" && known(p)) return p;
+  return state.current ? projectOf(state.current) : "";
+}
+
+export const projectTitle = (p = project()) =>
+  p === "" ? "Einzelstücke" : state.films.find((f) => f.name === p)?.title || p;
+export const projectSongs = (p = project()) => [...state.songs.values()].filter((s) => (s.film ?? "") === p);
+export const latestIn = (p = project()) => projectSongs(p).sort((a, b) => b.mtime - a.mtime)[0]?.name ?? null;
+
+function enterProject(p, user) {
+  const from = state.prefs.project;
+  if (from === p) return;
+  state.prefs.project = p;
+  emit("project", { project: p, from, user });
+}
+
 // --- songs --------------------------------------------------------------
 export function setFilms(list) {
   state.films = list || [];
@@ -88,8 +114,29 @@ export function select(name, { user = false } = {}) {
   if (!user && state.editorDirty) return; // never pull the rug while someone types
   state.current = name;
   state.prefs.last = name;
+  const p = projectOf(name);
+  state.prefs.lastIn = { ...state.prefs.lastIn, [p]: name };
+  enterProject(p, user); // "Folgen" into another film takes the list along
   savePrefs();
   emit("song:select", state.songs.get(name));
+}
+
+/** No song open: an empty film. The stage shows a hint card instead of another film's song. */
+export function clearSong() {
+  state.current = null;
+  notes.key = null; // the old song's tracks must not linger in mixer, ticker or playhead
+  notes.data = null;
+  emit("song:select", null);
+}
+
+/** Switch the song list to another film: open the song last open there, else its newest. */
+export function setProject(p) {
+  enterProject(p, true);
+  savePrefs();
+  const last = state.prefs.lastIn?.[p];
+  const pick = last && state.songs.has(last) && projectOf(last) === p ? last : latestIn(p);
+  if (pick) select(pick, { user: true });
+  else clearSong();
 }
 
 // --- WebSocket ----------------------------------------------------------

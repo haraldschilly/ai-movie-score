@@ -1,8 +1,10 @@
 // Klangbrücke – entry point: connects to the studio server and wires all panels.
 
-import { connect, emit, loadNotes, on, select, setFilms, setSongs, state, updateSong } from "./core.js";
+import {
+  clearSong, connect, emit, latestIn, loadNotes, on, project, projectOf, select, setFilms, setSongs, state, updateSong,
+} from "./core.js";
 import { initAnalysis } from "./analysis.js";
-import { followLatest, initBridge } from "./bridge.js";
+import { initBridge } from "./bridge.js";
 import { initChat } from "./chat.js";
 import { initEditor } from "./editor.js";
 import { initMixer } from "./mixer.js";
@@ -45,16 +47,19 @@ on("ws:hello", (m) => {
   setSongs(m.songs || []);
   emit("status", state.status);
   emit("chat:state", state.chat);
-  // after a reconnect: stay on the open song. At the start: with "Folgen" on, the song that
-  // was changed last (that is where the work is), otherwise the one picked last time.
-  const latest = [...state.songs.values()].sort((a, b) => b.mtime - a.mtime)[0];
-  const keep = state.current;
-  const wanted = [keep, state.prefs.follow ? latest?.name : state.prefs.last, latest?.name]
-    .find((n) => n && state.songs.has(n));
-  if (wanted) {
-    state.current = null; // force a fresh render after reconnect
-    select(wanted, { user: true });
-  }
+  // after a reconnect: stay on the open song. At the start: stay in the film picked last time,
+  // there with "Folgen" on the song that was changed last (that is where the work is), otherwise
+  // the one open last. First visit (or that film is gone): the same choice over all songs.
+  const keep = state.current && state.songs.has(state.current) ? state.current : null;
+  const saved = state.prefs.project;
+  const inSaved = typeof saved === "string" && project() === saved;
+  const latest = inSaved ? latestIn(saved) : [...state.songs.values()].sort((a, b) => b.mtime - a.mtime)[0]?.name;
+  const last = inSaved ? state.prefs.lastIn?.[saved] : state.prefs.last;
+  const wanted = [keep, state.prefs.follow ? latest : last, latest]
+    .find((n) => n && state.songs.has(n) && (!inSaved || n === keep || projectOf(n) === saved));
+  state.current = null; // force a fresh render after reconnect
+  if (wanted) select(wanted, { user: true });
+  else clearSong(); // an empty film, or no songs at all
 });
 
 on("ws:status", (m) => {
@@ -94,8 +99,11 @@ on("ws:song_removed", (m) => {
   state.songs.delete(m.name);
   emit("songs", state.songs);
   if (state.current === m.name) {
+    // stay in the film: its newest song, or the hint card when it was the last one
+    const next = latestIn(project());
     state.current = null;
-    followLatest();
+    if (next) select(next, { user: true });
+    else clearSong();
   }
 });
 

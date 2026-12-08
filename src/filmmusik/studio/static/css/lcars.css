@@ -415,37 +415,55 @@ body.chat-folded .topbar { grid-column: 2 / 5; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* „Neuer Film“: schmaler unter „Neuer Song“, gleiche Form */
-.newfilm {
-  display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
-  height: 36px; margin: -4px 0 10px; padding: 0 16px;
+/* Film-Balken über „Neuer Song“: zeigt den gewählten Film, Klick klappt die Filmliste auf.
+   Die Songliste zeigt immer nur die Stücke dieses Films (Einzelstücke sind ein eigener Eintrag). */
+.film-switch {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-width: 0;
+  height: 36px; margin-bottom: 8px; padding: 0 14px 0 16px;
   border-radius: 18px; background: var(--c2); color: var(--ink);
   text-transform: uppercase; font-size: 15px; font-weight: 500; line-height: 1;
-  transition: filter 0.12s;
+  transition: filter 0.12s, background-color 0.2s;
 }
-.newfilm .plus { font-size: 26px; line-height: 1; margin-top: -2px; }
-.newfilm:hover { filter: brightness(1.15); }
-.newfilm:active { filter: brightness(0.85); }
-.newfilm[aria-disabled="true"] { filter: saturate(0.3) brightness(0.55); cursor: default; }
+.film-switch .arrow { font-size: 13px; width: 10px; }
+.film-switch .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
+.film-switch .count { font-size: 20px; }
+.film-switch[aria-expanded="true"] { background: var(--c7); }
+.film-switch:hover { filter: brightness(1.15); }
+.film-switch:active { filter: brightness(0.85); }
+.film-switch.flash { animation: pulse 0.5s 4; }  /* „Folgen“ hat in einen anderen Film gewechselt */
 
-/* Filme in der Songliste: ein LCARS-Balken pro Film, darunter seine Stücke */
-.film-group { display: flex; flex-direction: column; gap: var(--seam); }
-.film-group + .film-group { margin-top: 8px; }
-.film-rows { display: flex; flex-direction: column; gap: var(--seam); }
-.film-head { display: grid; grid-template-columns: 1fr auto; gap: var(--seam); height: 30px; }
-.film-toggle, .film-label {
-  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px 0 12px;
-  border-radius: 15px 0 0 15px; background: var(--c5); color: var(--ink);
-  text-transform: uppercase; font-size: 14px; text-align: left;
+/* Filmliste (aufgeklappt): ein Balken pro Film, zuletzt „+ Neuer Film“ */
+.film-pick { display: grid; grid-template-columns: 1fr 50px; gap: var(--seam); align-items: stretch; height: 44px; text-align: left; flex-shrink: 0; }
+.film-pick .title {
+  display: flex; align-items: flex-end; justify-content: flex-end; gap: 6px; min-width: 0; padding: 4px 8px 4px 16px;
+  border-radius: 22px 0 0 22px; background: var(--c3); color: var(--ink); font-size: 15px; text-transform: uppercase;
 }
-.film-label { grid-column: 1 / -1; border-radius: 15px; background: var(--dim, #555); }
-.film-toggle .arrow { font-size: 13px; width: 10px; }
-.film-toggle .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
-.film-toggle .count { font-size: 18px; }
-.film-new {
-  width: 38px; border-radius: 0 15px 15px 0; background: var(--new); color: var(--ink);
-  font-size: 24px; line-height: 1; display: flex; align-items: center; justify-content: center;
+.film-pick .title > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.film-pick .count { display: flex; align-items: center; justify-content: flex-end; font-size: 30px; }
+.film-pick:nth-child(2n) .title { background: var(--c1); }
+.film-pick.loose .title { background: var(--c4); }
+.film-pick[aria-current="true"] .title { background: var(--c7); }
+.film-pick[aria-current="true"] .count { color: var(--c7); }
+.film-pick:hover .title { filter: brightness(1.15); }
+.film-pick.new {
+  display: flex; align-items: center; justify-content: space-between; height: 36px; margin-top: 6px; padding: 0 16px;
+  border-radius: 18px; background: var(--new); color: var(--ink);
+  text-transform: uppercase; font-size: 15px; font-weight: 500; line-height: 1;
 }
-.film-toggle:hover, .film-new:hover { filter: brightness(1.15); }
-.film-new[aria-disabled="true"] { filter: saturate(0.3) brightness(0.55); cursor: default; }
-.film-group.has-current .film-toggle { background: var(--c7); }
+.film-pick.new .plus { font-size: 26px; line-height: 1; margin-top: -2px; }
+.film-pick.new:hover { filter: brightness(1.15); }
+.film-pick.new[aria-disabled="true"] { filter: saturate(0.3) brightness(0.55); cursor: default; }
+@media (max-width: 1500px) {
+  .film-pick { grid-template-columns: 1fr 40px; }
+  .film-pick .count { font-size: 24px; }
+}
+
+/* leerer Film: Hinweis in der Liste und eine Karte auf der Bühne statt eines fremden Songs */
+.songlist .empty { margin: 18px 6px 0; color: var(--dim); text-align: center; text-transform: uppercase; font-size: 15px; line-height: 1.35; }
+.stage-empty { display: none; margin: auto; max-width: 520px; padding: 0 20px; text-align: center; text-transform: uppercase; color: var(--c3); font-size: 20px; letter-spacing: 0.04em; }
+.stage-empty .num { display: block; font-size: 72px; color: var(--c4); margin-bottom: 8px; }
+.stage-empty p { margin: 0 0 10px; }
+.stage-empty .hint { color: var(--dim); font-size: 16px; text-transform: none; letter-spacing: 0; }
+body.no-song .stage-empty { display: block; }
+body.no-song .stage-body > .view { display: none; }
+body.no-song #btn-master, body.no-song #btn-download, body.no-song #engrave-chip, body.no-song .stage-alert { display: none; }

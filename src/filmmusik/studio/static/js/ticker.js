@@ -32,7 +32,7 @@ function render() {
 }
 
 function idle(song) {
-  if (!song) return;
+  if (!song) return clear(); // an empty film: no facts to show
   // newest item is shown first, so push the facts in reverse reading order
   const facts = [`${upper(song.name)} · ${song.file}`];
   if (song.duration) facts.push(`${song.duration.toFixed(1)} S · ${pad(song.bars || 0)} TAKTE`);
