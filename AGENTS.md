@@ -64,9 +64,11 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
   `mcp__studio__save_take` sichert seine `film.md` gleich mit. Die Zeile `[Studio: …]` nennt den
   Film; darunter steht bei jeder Nachricht zu einem Film der Inhalt seiner Filmmappe
   (`--- Filmmappe …` bis `--- Ende Filmmappe ---`), du musst sie dort nicht erst lesen.
-- Der Knopf **„+ Neuer Film“** im Studio legt Ordner und Filmmappe sofort an. Das Kind kann dabei
-  Titel, Handlung und Stimmung eintragen, muss aber nicht (ohne Titel heißt der Film „Film 1“).
-  Danach beginnt der Chat mit „Neuer Song für „…“: “ für das erste Stück.
+- Die Songliste im Studio zeigt immer nur **einen** Film (oder die „Einzelstücke“); oben wechselt
+  ein Film-Balken zwischen ihnen. Der letzte Eintrag dort, **„+ Neuer Film“**, legt Ordner und
+  Filmmappe sofort an. Das Kind kann dabei Titel, Handlung und Stimmung eintragen, muss aber nicht
+  (ohne Titel heißt der Film „Film 1“). Danach beginnt der Chat mit „Neuer Song für „…“: “ für das
+  erste Stück. „+ Neuer Song“ legt im gerade gewählten Film an.
 
 ## Filme (Projekte)
 

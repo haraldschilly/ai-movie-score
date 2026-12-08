@@ -24,7 +24,7 @@ Dann einmal im Terminal `chmod +x "Studio starten.command"` oder per Rechtsklick
 | Bereich | Inhalt |
 |---|---|
 | Kopfreihe | Ansichten PARTITUR / SPUREN / CODE, BPM, Takte, Sekunden, Systemstatus-LEDs, Klanganalyse (Spektrum) |
-| Links | Songliste (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert. Mit Filmen gruppiert (siehe „Filme“) |
+| Links | Film-Balken (welcher Film gezeigt wird, Klick = Film wechseln), darunter die Songliste nur dieses Films (Nummer · Name · Sekunden). Rot = Fehler in den Noten, roter Punkt = ungespeichert (siehe „Filme“) |
 | Mitte | Partitur (Klick auf eine Note → Codezeile, Abspielkopf beim Abspielen), Code-Editor, Spuren (Pianoroll + MP3-Wellenform); oben „Master erstellen“ und „MP3 herunterladen“ |
 | Unten links | Transport-Rad: Play/Pause, Anfang, schneller/langsamer anhören, Schleife, Stopp, LIVE/MP3 |
 | Unten Mitte | Mischpult: Pegel 1–6, Fader, Panorama, Stumm, Solo; „An Claude“ übernimmt die Mischung in die Noten. Mit „Technik“ an steht hier stattdessen das Protokoll |
@@ -261,9 +261,10 @@ ergänzt dort den erlaubten Fall **und** die nächstliegende gefährliche Varian
 
 Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neues Gespräch“ (rechter Arm) beginnt
 ein frisches Gespräch, „Stopp“ unterbricht Claude. Die blaue Pill „+ Neuer Song“ über der Songliste
-beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld; Nachrichten, die mit
-„Neuer Song“ oder „Neuer Film“ anfangen, schicken den offenen Song nicht als Bezug mit. Darunter
-legt „+ Neuer Film“ einen Film direkt an (siehe „Filme“) und beginnt dann ein frisches Gespräch für
+beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld, in einem Film
+„Neuer Song für „…“: “ mit dem Film als Bezug; Nachrichten, die mit „Neuer Song“ oder „Neuer Film“
+anfangen, schicken den offenen Song nicht als Bezug mit. „+ Neuer Film“ (letzter Eintrag der
+Filmliste) legt einen Film direkt an (siehe „Filme“) und beginnt dann ein frisches Gespräch für
 sein erstes Stück. Modell: standardmäßig Opus
 (`DEFAULT_MODEL` in `chat.py`), ein anderes über die Umgebungsvariable `STUDIO_MODEL`
 (z. B. `STUDIO_MODEL=sonnet uv run studio`).
@@ -375,14 +376,28 @@ Browser durchgesehen (siehe unten).
 ## Filme
 
 Ein Film ist ein Ordner `songs/<film>/` mit Stücken und optionaler Filmmappe `film.md` (siehe
-AGENTS.md, „Filme“). Gibt es mindestens einen Film, gruppiert die Songliste: zuerst die
-Einzelstücke, dann ein LCARS-Balken pro Film mit Titel (erste `# `-Zeile der `film.md`, sonst der
-Ordnername), Zahl der Stücke und dem Anfang der Handlung als Tooltip. Ein Klick klappt den Film ein
-(gemerkt im Browser; der offene Song bleibt sichtbar). Das „+“ am Balken beginnt ein frisches
-Gespräch „Neuer Song für „…“: “ und schickt den Film als Bezug mit; die Kontextzeile sagt Claude
-dann, in welchen Ordner das Stück gehört. Ist ein Song aus einem Film offen, nennt die
-Kontextzeile den Film, und der Kopf über der Partitur zeigt „Film: …“. Ohne Filme sieht die Liste
-aus wie bisher.
+AGENTS.md, „Filme“). Die Songliste zeigt immer **nur einen Film** (`static/js/songlist.js`, Zustand
+in `core.js`: `project()`, `setProject()`). Die Einzelstücke (Songs direkt in `songs/`, auch die
+Beispiele) zählen dabei als eigener Eintrag „Einzelstücke“.
+
+- **Film-Balken** über „+ Neuer Song“: Titel des gewählten Films (erste `# `-Zeile der `film.md`,
+  sonst der Ordnername) und Zahl seiner Stücke; die Zahl im linken Arm ist dieselbe. Ein Klick macht
+  aus der Songliste die **Filmliste**: alle Filme, dann „Einzelstücke“, zuletzt „+ Neuer Film“, jeweils
+  mit Zahl der Stücke und dem Anfang der Handlung als Tooltip. Ein Klick auf einen Film wechselt
+  dorthin, Esc oder ein zweiter Klick auf den Balken schließt die Liste.
+- **Gemerkt im Browser** (`localStorage`): der gewählte Film (`project`) und pro Film der zuletzt
+  offene Song (`lastIn`). Beim Wechsel öffnet das Studio diesen Song, sonst den zuletzt geänderten.
+  Beim Start bleibt es im gemerkten Film (mit „Folgen“ dort beim zuletzt geänderten Song).
+- **Der offene Song gehört immer zum gewählten Film.** Springt „Folgen“ zu einem Song in einem
+  anderen Film (Claude arbeitet dort), wechselt der Film mit, und der Balken blinkt kurz.
+- **Leerer Film** (z. B. frisch angelegt): kein offener Song. Die Liste sagt „Noch kein Stück“, die
+  Bühne zeigt statt Partitur und Code eine Hinweiskarte (`body.no-song`), Mischpult und Ticker sind
+  leer, die Schnellknöpfe („Schneller“ …) gesperrt. Eine Nachricht an Claude trägt dann den Film als
+  Bezug (`context.film`), der Chip über dem Eingabefeld zeigt „Film · …“.
+- **„+ Neuer Song“** beginnt in einem Film ein frisches Gespräch „Neuer Song für „…“: “ und schickt
+  den Film als Bezug mit; die Kontextzeile sagt Claude dann, in welchen Ordner das Stück gehört. In
+  den Einzelstücken entsteht wie bisher ein Einzelstück. Ist ein Song aus einem Film offen, nennt die
+  Kontextzeile den Film, und der Kopf über der Partitur zeigt „Film: …“.
 
 **„+ Neuer Film“** (`static/js/newfilm.js`) öffnet einen kleinen Dialog: Titel, „Worum geht es?“
 und Stimmungsknöpfe (mehrere gehen). Alles ist freiwillig, und das steht oben im Dialog: Ein Klick
@@ -392,11 +407,11 @@ Umlaute ausgeschrieben, sonst nur `a-z0-9-`; belegt oder gleich einem Einzelstü
 macht aus allem eine Zeile Text (Titel höchstens 60, Handlung 600 Zeichen) und schreibt die
 `film.md` nach der Vorlage in AGENTS.md. Was fehlt, steht dort als `noch offen`, eine fehlende
 Handlung als freundlicher Satz, dass man sie ergänzen kann, aber nicht muss. Danach zeigt die
-Songliste den Film, und der Chat beginnt wie beim „+“ das erste Stück. Der Knopf braucht nur die
+Songliste den neuen, noch leeren Film, und der Chat beginnt wie bei „+ Neuer Song“ das erste Stück. Der Knopf braucht nur die
 Verbindung zum Server, nicht Claude.
 
-**Die Filmmappe geht immer mit:** Betrifft eine Nachricht einen Film (offener Song aus dem Film oder
-„+“ am Film), setzt `chat.py` (`film_brief`) den Inhalt der `film.md` unter die Zeile `[Studio: …]`,
+**Die Filmmappe geht immer mit:** Betrifft eine Nachricht einen Film (offener Song aus dem Film,
+„+ Neuer Song“ in einem Film oder ein Film ohne Stücke), setzt `chat.py` (`film_brief`) den Inhalt der `film.md` unter die Zeile `[Studio: …]`,
 zwischen `--- Filmmappe songs/<film>/film.md … ---` und `--- Ende Filmmappe ---`, gekürzt ab
 6000 Zeichen (`FILM_BRIEF_MAX`). Der Chatverlauf zeigt nur, was das Kind geschrieben hat. Laut
 Studio-Hinweis legt Claude, was `noch offen` ist, beim ersten Stück fest und trägt es in die Mappe

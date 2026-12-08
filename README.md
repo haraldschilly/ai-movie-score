@@ -29,9 +29,11 @@ songs/nachtwald/01-vorspann.ly  ──▶  output/nachtwald/01-vorspann.mp3 + .p
 songs/nachtwald/02-jagd.ly      ──▶  output/nachtwald/02-jagd.mp3 + .pdf
 ```
 
-Sag Claude einfach „Ich mache einen neuen Film“ oder klick im Studio auf „+ Neuer Film“. Der
-Knopf legt Ordner und Filmmappe sofort an; Titel, Handlung und Stimmung kann man dort eintragen,
-muss aber nicht. Im Studio bekommt Claude die Filmmappe bei jeder Nachricht zu diesem Film mit.
+Sag Claude einfach „Ich mache einen neuen Film“ oder klick im Studio auf den Film-Balken über der
+Songliste und dort auf „+ Neuer Film“. Das legt Ordner und Filmmappe sofort an; Titel, Handlung und
+Stimmung kann man dort eintragen, muss aber nicht. Das Studio zeigt immer nur die Stücke des
+gewählten Films; über denselben Balken wechselst du zwischen deinen Filmen. Im Studio bekommt Claude
+die Filmmappe bei jeder Nachricht zu diesem Film mit.
 Zum Reinhören ohne Einrichtung liegen fertige MP3s und PDFs der Beispielsongs in `examples/`,
 jeweils mit dem Prompt, aus dem sie entstanden sind (`.txt`).
 
