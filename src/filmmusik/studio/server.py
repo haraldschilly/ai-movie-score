@@ -20,7 +20,6 @@ import signal
 import socket
 import sys
 import time
-import unicodedata
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -36,7 +35,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ..check import running_studio
-from ..tools import OUT, ToolError, from_key, key, lilypond_exe, setup_console, soundfont
+from ..tools import OUT, ToolError, ascii_fold, from_key, key, lilypond_exe, setup_console, soundfont
 from . import library
 from .engrave import STUDIO, read_json, song_dir
 from .hub import Hub
@@ -109,8 +108,7 @@ def download_disposition(title: str, name: str) -> str:
     """`attachment` with the song title as file name ("Der Schelm.mp3"), safe for headers."""
     clean = re.sub(r'[\x00-\x1f\x7f"\\/:*?<>|]+', " ", title).strip(" .") or name
     clean = " ".join(clean.split())[:80]
-    plain = clean.translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}))
-    ascii_name = unicodedata.normalize("NFKD", plain).encode("ascii", "ignore").decode().strip() or name
+    ascii_name = ascii_fold(clean).strip() or name
     return (f'attachment; filename="{ascii_name}.mp3"; '
             f"filename*=UTF-8''{urllib.parse.quote(clean + '.mp3', safe='')}")
 
@@ -173,6 +171,21 @@ def make_app(studio: Studio) -> LocalOnly:
         return JSONResponse(library.song_list())
 
     async def films(request: Request) -> Response:
+        if request.method == "POST":
+            # "+ Neuer Film": folder and film.md at once; every field is optional
+            try:
+                body = await request.json()
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                return JSONResponse({"error": "Das hat nicht geklappt. Versuch es nochmal."}, status_code=400)
+            try:
+                film = await asyncio.to_thread(library.create_film, body.get("title"), body.get("about"),
+                                               body.get("moods"))
+            except ValueError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            # this tab takes the list from the answer; other tabs hear it from the watcher
+            return JSONResponse({"film": film, "films": library.films()}, status_code=201)
         return JSONResponse(library.films())
 
     async def song(request: Request) -> Response:
@@ -295,7 +308,7 @@ def make_app(studio: Studio) -> LocalOnly:
     routes = [
         Route("/api/state", state),
         Route("/api/songs", songs),
-        Route("/api/films", films),
+        Route("/api/films", films, methods=["GET", "POST"]),
         Route("/api/songs/{name:song}", song, methods=["GET", "PUT"]),
         Route("/api/songs/{name:song}/notes", notes),
         Route("/api/songs/{name:song}/engrave", engrave_info),

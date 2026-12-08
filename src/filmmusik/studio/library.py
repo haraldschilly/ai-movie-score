@@ -28,6 +28,11 @@ def films() -> list[dict]:
     return tools.films()
 
 
+def create_film(title: object = "", about: object = "", moods: object = None) -> dict:
+    """For „+ Neuer Film“: songs/<film>/ with a film.md; every field may be empty (tools.create_film)."""
+    return tools.create_film(title, about, moods)
+
+
 def merge_tracks(staves: list[dict], tracks: list[dict]) -> list[dict]:
     """Give each MIDI track the German name and colour group of its stave.
 

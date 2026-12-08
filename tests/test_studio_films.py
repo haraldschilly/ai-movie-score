@@ -137,3 +137,52 @@ def test_watcher_knows_films_and_their_masters(repo: Path) -> None:
     changed = [e for e in hub.events if e["type"] == "films_changed"]
     assert changed and [f["title"] for f in changed[0]["films"]] == ["Die Nacht im Wald", "piraten", "Im All"]
     assert [e["name"] for e in hub.events if e["type"] == "master_updated"] == ["piraten/01-vorspann"]
+
+
+# --- "+ Neuer Film": POST /api/films ----------------------------------------------------
+
+OWN = {"origin": BASE}
+
+
+def test_new_film_from_the_dialog(client: TestClient, repo: Path) -> None:
+    r = client.post("/api/films", headers=OWN,
+                    json={"title": "Im All", "about": "Ein Roboter sucht seinen Hund.", "moods": ["spannend"]})
+    assert r.status_code == 201
+    assert r.json()["film"] == {"name": "im-all", "title": "Im All", "notes": True,
+                                "summary": "Ein Roboter sucht seinen Hund."}
+    assert [f["name"] for f in r.json()["films"]] == ["im-all", "nachtwald", "piraten"]
+    text = (repo / "songs" / "im-all" / "film.md").read_text(encoding="utf-8")
+    assert text.startswith("# Im All\n") and "- Grundstimmung: spannend\n" in text
+    assert client.get("/api/films").json() == r.json()["films"]
+
+
+def test_new_film_with_nothing_filled_in(client: TestClient, repo: Path) -> None:
+    for body, title in (({}, "Film 1"), ({"title": "  ", "about": "", "moods": []}, "Film 2")):
+        r = client.post("/api/films", headers=OWN, json=body)
+        assert r.status_code == 201
+        assert r.json()["film"]["title"] == title
+    assert (repo / "songs" / "film-1" / "film.md").exists() and (repo / "songs" / "film-2" / "film.md").exists()
+
+
+def test_new_film_same_title_and_odd_input(client: TestClient, repo: Path) -> None:
+    r = client.post("/api/films", headers=OWN, json={"title": "Nachtwald\nzwei", "moods": ["<script>", "gruselig"]})
+    assert r.json()["film"]["name"] == "nachtwald-zwei" and r.json()["film"]["title"] == "Nachtwald zwei"
+    assert client.post("/api/films", headers=OWN, json={"title": "Nachtwald"}).json()["film"]["name"] == "nachtwald-2"
+    assert client.post("/api/films", headers=OWN, json={"title": "Band"}).json()["film"]["name"] == "band-2"
+    text = (repo / "songs" / "nachtwald-zwei" / "film.md").read_text(encoding="utf-8")
+    assert "- Grundstimmung: gruselig\n" in text and "script" not in text
+    assert (repo / "songs" / "nachtwald" / "film.md").read_text(encoding="utf-8").startswith("# Die Nacht im Wald")
+
+
+def test_new_film_refuses_a_broken_request(client: TestClient, repo: Path) -> None:
+    r = client.post("/api/films", headers={**OWN, "content-type": "application/json"}, content=b"[1, 2]")
+    assert r.status_code == 400 and r.json()["error"]
+    r = client.post("/api/films", headers={**OWN, "content-type": "application/json"}, content=b"kein json")
+    assert r.status_code == 400
+    assert [f["name"] for f in client.get("/api/films").json()] == ["nachtwald", "piraten"]
+
+
+def test_new_film_only_from_the_studio_tab(client: TestClient, repo: Path) -> None:
+    r = client.post("/api/films", headers={"origin": "https://evil.example"}, json={"title": "Böse"})
+    assert r.status_code == 403
+    assert not (repo / "songs" / "boese").exists()
