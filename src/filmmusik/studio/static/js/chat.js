@@ -16,8 +16,8 @@ const QUICK = [
   { label: "Lauter Schluss", text: "Lass den Song am Ende lauter und größer werden." },
 ];
 const NEW_SONG = "Neuer Song: ";
-const NEW_FILM = "Neuer Film: ";
-const FRESH = /^neuer (song|film)\b/i; // starts something new: not about the open song
+// starts something new: not about the open song ("Neuer Film: …" can still be typed by hand)
+const FRESH = /^neuer (song|film)\b/i;
 
 let log;
 let live = null;        // the bubble that is filling right now
@@ -222,7 +222,7 @@ function renderControls() {
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
   $("#btn-newsong").setAttribute("aria-disabled", String(blocked));
-  $("#btn-newfilm").setAttribute("aria-disabled", String(blocked));
+  $("#btn-newfilm").setAttribute("aria-disabled", String(!state.connected)); // making a film needs no Claude (newfilm.js)
   state.newBlocked = blocked; // the song list draws the films' "+" with it
   for (const b of document.querySelectorAll(".film-new")) b.setAttribute("aria-disabled", String(blocked));
   for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked));
@@ -269,8 +269,8 @@ function draft(text, focusEnd = true) {
   if (focusEnd) t.setSelectionRange(text.length, text.length);
 }
 
-// "Neuer Song" / "Neuer Film": fresh conversation (Claude forgets the old song), then a
-// prefilled prompt. The "+" of a film starts a new song in that film.
+// "Neuer Song": fresh conversation (Claude forgets the old song), then a prefilled prompt.
+// The "+" of a film, and a film just made with "+ Neuer Film", start a new song in that film.
 function startNew(text, film = null) {
   const c = state.chat || {};
   if (!state.connected || !c.available || c.busy || pausedNow(c)) return;
@@ -284,7 +284,6 @@ function startNew(text, film = null) {
 }
 
 const newSong = () => startNew(NEW_SONG);
-const newFilm = () => startNew(NEW_FILM);
 
 export function initChat() {
   log = $("#chat-log");
@@ -321,7 +320,6 @@ export function initChat() {
     send({ type: "chat.stop" });
   });
   $("#btn-newsong").addEventListener("click", newSong);
-  $("#btn-newfilm").addEventListener("click", newFilm);
   on("newsong", ({ film, title }) => startNew(`Neuer Song für „${title}“: `, film));
   $("#btn-newchat").addEventListener("click", () => {
     if (state.chat?.busy) return;

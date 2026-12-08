@@ -6,6 +6,7 @@ import { followLatest, initBridge } from "./bridge.js";
 import { initChat } from "./chat.js";
 import { initEditor } from "./editor.js";
 import { initMixer } from "./mixer.js";
+import { initNewFilm } from "./newfilm.js";
 import { initPlayer } from "./player.js";
 import { initScore } from "./score.js";
 import { blip } from "./sfx.js";
@@ -28,6 +29,7 @@ initTracks();
 initAnalysis();
 initTicker();
 initChat();
+initNewFilm();
 initTechnik();
 
 on("song:select", loadNotes);
