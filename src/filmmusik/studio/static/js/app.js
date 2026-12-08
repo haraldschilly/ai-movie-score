@@ -1,6 +1,6 @@
 // Klangbrücke – entry point: connects to the studio server and wires all panels.
 
-import { connect, emit, loadNotes, on, select, setSongs, state, updateSong } from "./core.js";
+import { connect, emit, loadNotes, on, select, setFilms, setSongs, state, updateSong } from "./core.js";
 import { initAnalysis } from "./analysis.js";
 import { followLatest, initBridge } from "./bridge.js";
 import { initChat } from "./chat.js";
@@ -39,6 +39,7 @@ on("ws:hello", (m) => {
   state.engraving = m.engraving;
   state.mastering = new Set(m.mastering || []);
   state.chat = m.chat || { available: false };
+  setFilms(m.films || []);
   setSongs(m.songs || []);
   emit("status", state.status);
   emit("chat:state", state.chat);
@@ -84,6 +85,8 @@ on("ws:song_added", (m) => {
       if (state.prefs.follow) select(m.name);
     });
 });
+
+on("ws:films_changed", (m) => setFilms(m.films));
 
 on("ws:song_removed", (m) => {
   state.songs.delete(m.name);

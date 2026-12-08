@@ -1,7 +1,7 @@
 // The bridge: top block row, system status LEDs, song title, master button,
 // error banner, left-arm toggles (follow, palette, sounds, engineer) and the clock.
 
-import { api, currentSong, emit, on, savePrefs, songUrl, state } from "./core.js";
+import { api, currentSong, emit, filmOf, on, savePrefs, songUrl, state } from "./core.js";
 import { blip } from "./sfx.js";
 import { describeMix } from "./mixer.js";
 import { $, $$, ask, el, pad, upper } from "./ui.js";
@@ -101,6 +101,7 @@ export function initBridge() {
 
   on("song:select", renderSong);
   on("song:update", renderSong);
+  on("films", () => renderSong(currentSong())); // the film's title comes from film.md
   on("engraving", () => renderSong(currentSong()));
   on("mastering", () => renderSong(currentSong()));
   on("status", renderLeds);
@@ -182,7 +183,8 @@ function renderLeds() {
 function renderSong(song) {
   if (!song) return;
   $("#song-title").textContent = upper(song.title);
-  const meta = [song.key, song.time, song.tempo_text].filter(Boolean).map(upper).join(" · ");
+  const film = filmOf(song);
+  const meta = [film ? `Film: ${film.title}` : null, song.key, song.time, song.tempo_text].filter(Boolean).map(upper).join(" · ");
   $("#song-meta").textContent = meta;
   $("#hd-bpm").textContent = song.bpm ?? "--";
   $("#hd-bars").textContent = song.bars ? pad(song.bars) : "--";
