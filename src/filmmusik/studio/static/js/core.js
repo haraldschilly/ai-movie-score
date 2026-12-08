@@ -1,14 +1,16 @@
 // Shared state, event bus, HTTP helper and the WebSocket link to the server.
 
 export const state = {
-  songs: new Map(),        // name -> summary from the server
-  current: null,           // selected song name
+  songs: new Map(),        // song ID ("band", "nachtwald/01-vorspann") -> summary from the server
+  films: [],               // film folders: {name, title, notes, summary}
+  current: null,           // selected song ID
   status: {},              // system status (LilyPond, FluidSynth, …)
   engraving: null,         // song currently being engraved
   mastering: new Set(),    // songs with a running master job
   chat: { available: false },
   connected: false,
   editorDirty: false,      // unsaved changes in the code editor
+  newBlocked: true,        // chat cannot start something new right now (offline, busy, pause)
   view: "score",
   prefs: loadPrefs(),
 };
@@ -22,6 +24,7 @@ function loadPrefs() {
     split: window.innerWidth >= 1600, // score and code side by side on big screens
     chat: window.innerWidth >= 1200,  // chat column open; folded on small screens
     last: null,
+    folded: [],  // films folded in the song list
   };
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem("klangbruecke") || "{}") };
@@ -55,10 +58,18 @@ export async function api(path, { method = "GET", body } = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
-export const songUrl = (name, file) => `/api/songs/${encodeURIComponent(name)}${file ? "/" + file : ""}`;
+// a film's song travels as one URL segment: nachtwald/01-vorspann -> nachtwald~01-vorspann
+export const songUrl = (name, file) =>
+  `/api/songs/${encodeURIComponent(name.replace("/", "~"))}${file ? "/" + file : ""}`;
+export const filmOf = (song) => (song?.film ? state.films.find((f) => f.name === song.film) : null);
 export const currentSong = () => (state.current ? state.songs.get(state.current) : null);
 
 // --- songs --------------------------------------------------------------
+export function setFilms(list) {
+  state.films = list || [];
+  emit("films", state.films);
+}
+
 export function setSongs(list) {
   state.songs = new Map(list.map((s) => [s.name, s]));
   emit("songs", state.songs);

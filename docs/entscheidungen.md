@@ -52,3 +52,24 @@ Plattformen:
   und zieht `pyaudio` mit, das kompiliert werden müsste.
 
 Strudel bleibt eine Option, wenn ein Stück elektronisch oder loop-lastig werden soll.
+
+## Entscheidung: ein Ordner pro Film
+
+Kinder machen oft mehrere Stücke für denselben Film. Ein Film ist deshalb ein Ordner
+`songs/<film>/` mit den Stücken und einer optionalen Filmmappe `film.md` (Handlung, gemeinsamer
+Klang). Die Ausgabe spiegelt den Ordner (`output/<film>/*.mp3`), so lässt sich die Musik eines
+Films als Ganzes ins Videoprogramm ziehen. Songs direkt in `songs/` bleiben Einzelstücke.
+
+- **Verworfen: Namensvorsilbe** (`nachtwald-01-vorspann.ly`, alles flach). Kaum Code, aber lange
+  Namen, keine gemeinsame Filmmappe neben den Stücken und alle MP3s in einem Ordner.
+- **Verworfen: eine Projektliste** (`projekte/<film>.md` zählt die Songs auf). Zwei Stellen, die
+  auseinanderlaufen, und gleiche Songnamen in zwei Filmen wären weiter unmöglich.
+- **Eine Ebene** (`songs/<film>/<song>.ly`), Filmnamen klein und ohne Umlaute, weil sie als
+  Ordner in `output/` und in Programmargumenten landen (Windows). Ein Film darf nicht heißen wie
+  ein Einzelstück, sonst wäre `uv run render <name>` mehrdeutig.
+- **Song-ID** ist der Pfad unter `songs/` ohne `.ly` (`nachtwald/01-vorspann`). Intern (Lock,
+  Arbeitsordner, Studio-Cache) und in URLs gilt die flache Form `nachtwald~01-vorspann`: Ein
+  Schrägstrich in einer URL würde vom Server vor dem Routing entschlüsselt, und flache Ordner
+  können sich nicht ineinander verschachteln.
+- `film.md` ist Text für Claude und die Songliste, kein LilyPond: Gemeinsame Noten über
+  `\include` bleiben aus Sicherheitsgründen gesperrt (`lysafe.py`).

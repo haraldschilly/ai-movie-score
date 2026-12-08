@@ -7,7 +7,8 @@ aber mit einer Kindersicherung:
   (render_song, save_take, song_history, song_diff, old_song_version, check_setup).
 - **Keine Shell.** Die Studio-Werkzeuge starten genau ein Programm mit einer Argumentliste,
   die wir selbst bauen; es gibt keinen Befehlstext, den man prüfen müsste.
-- Lesen nur im Repo, Schreiben nur `songs/<name>.ly`, ohne Scheme-Code (`lysafe`).
+- Lesen nur im Repo, Schreiben nur Songs (`songs/<name>.ly`, `songs/<film>/<name>.ly`) ohne
+  Scheme-Code (`lysafe`) und Filmmappen (`songs/<film>/film.md`, Text mit Größengrenze).
 
 Die Prüfung läuft doppelt: ein PreToolUse-Hook lehnt alles andere ab (greift auch,
 wenn eine Einstellung ein Werkzeug automatisch erlauben würde), und `can_use_tool`
@@ -46,7 +47,7 @@ from claude_agent_sdk import (
 )
 
 from .. import lysafe
-from ..tools import ROOT, SONGS
+from ..tools import FILM_NOTES, FILM_NOTES_MAX, FILM_RE, NAME_RE, ROOT, SONGS, film_info, film_of, films, song_id
 from . import actions, library, limits
 from .engrave import STUDIO, read_json, write_json
 
@@ -72,7 +73,13 @@ Noten neu, zeigt Partitur, Spuren und Mischpult und spielt die Vorschau ab. Desh
     `mcp__studio__old_song_version` (song, revision): frühere Versionen ansehen, z. B. für
     „die Version von gestern“.
   - `mcp__studio__check_setup`: wie `uv run check`. Das Studio hat das schon erledigt (Systemstatus unten).
-- Songs liest du mit Read und änderst sie mit Edit (neue mit Write), nur `songs/<name>.ly`.
+- Songs liest du mit Read und änderst sie mit Edit (neue mit Write), nur `songs/<name>.ly` oder,
+  wenn der Song zu einem Film gehört, `songs/<film>/<name>.ly`. Die Filmmappe
+  `songs/<film>/film.md` darfst du auch schreiben (siehe „Filme“ in AGENTS.md).
+- Bei den Studio-Werkzeugen heißt ein Song im Film `<film>/<name>`, z. B. `nachtwald/01-vorspann`.
+- Beginnt die Nachricht mit „Neuer Film“, legt das Kind einen neuen Film an: Ordnername und, wenn
+  es etwas über den Film erzählt, `film.md`; dann das erste Stück. Steht in [Studio: …] ein Film,
+  kommt ein neues Stück in dessen Ordner, nummeriert nach den Stücken, die schon da sind.
 - Ablauf für „schneller“: Edit an der Zeile `\\tempo … 4 = 96`, dann `mcp__studio__render_song`, dann
   `mcp__studio__save_take`.
 - Die fertige MP3 holt sich das Kind im Studio mit dem Knopf „MP3 herunterladen“ oben bei der
@@ -112,10 +119,46 @@ def _private(p: Path) -> bool:
     return any(part.casefold() == ".git" for part in p.relative_to(ROOT.resolve()).parts)  # .GIT on macOS too
 
 
+def _in_film(p: Path) -> bool:
+    """p sits directly in a film folder songs/<film>/ (resolved, so a linked folder never is)."""
+    return p.parent.parent == SONGS.resolve() and bool(FILM_RE.match(p.parent.name))
+
+
 def _song_file(path: str | None) -> Path | None:
+    """songs/<name>.ly or songs/<film>/<name>.ly; the film folder may not exist yet."""
     p = _inside(path, SONGS)
-    if p and p.parent == SONGS.resolve() and p.suffix == ".ly" and library.NAME_RE.match(p.stem):
+    if p and p.suffix == ".ly" and NAME_RE.match(p.stem) and (p.parent == SONGS.resolve() or _in_film(p)):
         return p
+    return None
+
+
+def _notes_file(path: str | None) -> Path | None:
+    """songs/<film>/film.md, the film's description (plain text for Claude and the song list)."""
+    p = _inside(path, SONGS)
+    return p if p and p.name == FILM_NOTES and _in_film(p) else None
+
+
+def _name_clash(p: Path) -> str | None:
+    """A film and a loose song with the same name would make `render <name>` ambiguous."""
+    songs = SONGS.resolve()
+    if p.parent == songs and (songs / p.stem).is_dir():
+        return f"„{p.stem}“ ist schon ein Film (Ordner songs/{p.stem}/). Nimm einen anderen Songnamen."
+    if p.parent != songs and not p.parent.exists() and (songs / f"{p.parent.name}.ly").exists():
+        return (f"„{p.parent.name}“ heißt schon ein Song (songs/{p.parent.name}.ly). "
+                "Nimm für den Film einen anderen Namen.")
+    return None
+
+
+def _notes_content_problem(name: str, data: dict[str, Any]) -> str | None:
+    path = _notes_file(data.get("file_path"))
+    whole = _edited_text(name, data, path) if path else None
+    if whole is None:
+        if name != "Write" and path and path.exists():
+            return ("Der zu ersetzende Text steht so nicht in der Datei. Lies die Datei neu (Read) und "
+                    "nimm den Text genau so, wie er dort steht.")
+        return None
+    if "\x00" in whole or len(whole.encode("utf-8")) > FILM_NOTES_MAX:
+        return f"Die Filmmappe ist zu lang (höchstens {FILM_NOTES_MAX // 1000} kB Text). Fass dich kürzer."
     return None
 
 
@@ -204,13 +247,18 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
         globs = [data.get("pattern")] if name == "Glob" else [data.get("glob")]
         inside = None if path is None else _inside(path, ROOT)
         if not all(_pattern_ok(g) for g in globs):
-            return "Suchmuster im Studio nur in einfacher Form: *.ly, songs/*.ly, **/*.md oder ein Dateiname."
+            return ("Suchmuster im Studio nur in einfacher Form: *.ly, songs/*.ly, songs/**/*.ly, "
+                    "**/*.md oder ein Dateiname.")
         ok = path is None or (inside and not _private(inside))
         return None if ok else "Im Studio darfst du nur im Repo suchen (nicht im Git-Ordner)."
     if name in ("Write", "Edit", "MultiEdit"):
-        if not _song_file(data.get("file_path")):
-            return "Im Studio darfst du nur Songs schreiben: songs/<name>.ly (klein, ohne Umlaute und Leerzeichen)."
-        return _ly_content_problem(name, data)
+        if _notes_file(data.get("file_path")):
+            return _notes_content_problem(name, data)
+        p = _song_file(data.get("file_path"))
+        if not p:
+            return ("Im Studio darfst du nur Songs schreiben: songs/<name>.ly oder songs/<film>/<name>.ly, "
+                    "dazu die Filmmappe songs/<film>/film.md (Namen klein, ohne Umlaute und Leerzeichen).")
+        return _name_clash(p) or _ly_content_problem(name, data)
     if name.startswith(STUDIO_PREFIX):
         action = name[len(STUDIO_PREFIX):]
         if action not in actions.ACTIONS:
@@ -227,12 +275,23 @@ def _check_tool(name: str, data: dict[str, Any]) -> str | None:
 
 def tool_chip(name: str, data: dict[str, Any]) -> dict[str, str]:
     def song_of(path: str | None) -> str:
-        return Path(path).stem.upper() if path else ""
+        if not path:
+            return ""
+        p = Path(path)
+        return (song_id(p if p.is_absolute() else ROOT / p)).upper()
 
+    def film_of_notes(path: str | None) -> str:
+        return Path(path).parent.name.upper() if path else ""
+
+    notes = str(data.get("file_path", "")).endswith(FILM_NOTES)
     if name in ("Write", "Edit", "MultiEdit"):
+        if notes:
+            return {"label": "Filmmappe schreiben", "detail": film_of_notes(data.get("file_path")), "kind": "write"}
         return {"label": "Noten schreiben", "detail": song_of(data.get("file_path")), "kind": "write"}
     if name == "Read":
         p = str(data.get("file_path", ""))
+        if notes:
+            return {"label": "Liest Filmmappe", "detail": film_of_notes(p), "kind": "read"}
         if p.endswith(".ly"):
             return {"label": "Liest Noten", "detail": song_of(p), "kind": "read"}
         return {"label": "Liest Anleitung" if p.endswith(".md") else "Liest Datei", "detail": Path(p).name, "kind": "read"}
@@ -280,13 +339,15 @@ def _schema(props: dict[str, dict[str, Any]], required: list[str]) -> dict[str, 
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
 
-SONG = {"type": "string", "description": "Songname ohne Endung, z. B. band (Datei songs/band.ly)"}
+SONG = {"type": "string", "description": ("Songname ohne Endung, z. B. band (Datei songs/band.ly); "
+                                          "im Film mit Film davor, z. B. nachtwald/01-vorspann")}
 REVISION = {"type": "string", "description": "HEAD, HEAD~2 oder eine Commit-Nummer aus song_history"}
 TOOL_SPECS = {
     "render_song": ("Macht aus songs/<song>.ly die fertige MP3 und das Noten-PDF (wie uv run render).",
                     _schema({"song": SONG, "lufs": {"type": "number", "description": "Lautheit, Standard -16"}},
                             ["song"])),
-    "save_take": ("Sichert songs/<song>.ly im Verlauf (git add + git commit, nur diese Datei).",
+    "save_take": (("Sichert songs/<song>.ly im Verlauf (git add + git commit, nur diese Datei; "
+                   "bei einem Song im Film auch dessen film.md)."),
                   _schema({"song": SONG, "message": {"type": "string", "description": "<song>: was sich geändert hat"}},
                           ["song", "message"])),
     "song_history": ("Zeigt die gesicherten Versionen eines Songs (oder aller Songs ohne song).",
@@ -390,8 +451,14 @@ class Chat:
     def _options(self, resume: str | None) -> ClaudeAgentOptions:
         status = ", ".join(f"{v['label']} {'ok' if v['ok'] else 'FEHLT'}" for v in self.studio.status.values()
                            if not v.get("optional"))
-        songs = ", ".join(p.stem for p in library.all_songs()) or "keine"
-        append = f"{STUDIO_HINWEIS}\n\nSystemstatus: {status or 'unbekannt'}.\nSongs: {songs}."
+        ids = [song_id(p) for p in library.all_songs()]
+        songs = ", ".join(i for i in ids if "/" not in i) or "keine"
+        film_lines = "".join(
+            f"\nFilm {f['name']} („{f['title']}“{', mit film.md' if f['notes'] else ''}): "
+            + (", ".join(i.split("/", 1)[1] for i in ids if film_of(i) == f["name"]) or "noch keine Stücke")
+            for f in films())
+        append = (f"{STUDIO_HINWEIS}\n\nSystemstatus: {status or 'unbekannt'}.\n"
+                  f"Einzelstücke: {songs}.{film_lines or chr(10) + 'Filme: noch keine.'}")
 
         async def gate_hook(data: Any, tool_use_id: str | None, context: Any) -> dict[str, Any]:
             reason = check_tool(data.get("tool_name", ""), data.get("tool_input", {}) or {})
@@ -617,10 +684,20 @@ class Chat:
             self._publish_state()
 
     def _prompt(self, text: str, context: dict[str, Any]) -> str:
-        song = context.get("song")
+        song, film = context.get("song"), context.get("film")
         parts = []
-        if song and library.NAME_RE.match(song):
-            parts.append(f"Song „{song}“ (songs/{song}.ly) ist im Studio offen")
+        if isinstance(song, str) and library.ID_RE.match(song):
+            info = film_info(film_of(song)) if film_of(song) else None
+            if info:
+                notes = f"Filmmappe songs/{info['name']}/film.md" if info["notes"] else "noch ohne film.md"
+                parts.append(f"Song „{song}“ (songs/{song}.ly) aus dem Film „{info['title']}“ ist im "
+                             f"Studio offen ({notes})")
+            else:
+                parts.append(f"Song „{song}“ (songs/{song}.ly) ist im Studio offen")
+        elif isinstance(film, str) and FILM_RE.match(film):
+            info = film_info(film)
+            notes = f", Filmmappe songs/{film}/film.md" if info["notes"] else ", noch ohne film.md"
+            parts.append(f"Film „{info['title']}“ gewählt: neue Stücke kommen nach songs/{film}/{notes}")
         if context.get("label"):
             parts.append(f"angeklickt: {context['label']}")
         if context.get("mix"):

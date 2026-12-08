@@ -5,10 +5,12 @@ with an argument list we build ourselves (no `bash -c`, nothing to parse, nothin
     render_song(song, lufs?)        uv run render <song>        (MP3 + PDF)
     check_setup()                   uv run check --no-download
     save_take(song, message)        git add + git commit of songs/<song>.ly only
+                                    (a film's song: plus its songs/<film>/film.md)
     song_history(song?, count?)     git log of one song or of songs/
     song_diff(song, revision?)      git diff of one song (against a version, or unsaved changes)
     old_song_version(song, revision) git show <revision>:songs/<song>.ly
 
+`song` is a song ID: `band` or, for a song of a film, `nachtwald/01-vorspann`.
 Each returns (ok, text); chat.py turns them into tools for the Agent SDK.
 """
 
@@ -21,7 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..tools import ROOT, SONGS
+from .. import tools
+from ..tools import FILM_NOTES, ROOT, SONGS, film_of
 from . import library
 
 # HEAD, HEAD~3, HEAD^, or a commit id (4–40 hex digits); never something git reads as an option
@@ -63,12 +66,24 @@ def _git(*args: str) -> tuple[int, str]:
 
 
 def song_problem(song: Any) -> str | None:
-    if not isinstance(song, str) or not library.NAME_RE.fullmatch(song):
-        return "Songname: nur der Name ohne Endung, z. B. „band“ (klein, ohne Umlaute und Leerzeichen)."
+    if not isinstance(song, str) or not library.ID_RE.fullmatch(song):
+        return ("Songname: nur der Name ohne Endung, z. B. „band“, bei einem Film mit Film davor, "
+                "z. B. „nachtwald/01-vorspann“ (klein, ohne Umlaute und Leerzeichen).")
     # exactly as on disk (Band ≠ band, also on file systems that ignore case)
-    if f"{song}.ly" not in {p.name for p in SONGS.glob("*.ly")}:
-        return f"Den Song „{song}“ gibt es nicht in songs/."
+    if song not in {tools.song_id(p) for p in tools.all_songs()}:
+        where = f"songs/{film_of(song)}/" if film_of(song) else "songs/"
+        return f"Den Song „{song}“ gibt es nicht in {where}."
     return None
+
+
+def take_paths(song: str) -> list[str]:
+    """What save_take commits: the song, and for a film's song also its film.md (if there)."""
+    paths = [f"songs/{song}.ly"]
+    film = film_of(song)
+    notes = SONGS / film / FILM_NOTES if film else None
+    if notes and notes.is_file() and not notes.is_symlink():
+        paths.append(f"songs/{film}/{FILM_NOTES}")
+    return paths
 
 
 def problem(action: str, args: dict[str, Any]) -> str | None:
@@ -132,10 +147,10 @@ NOTHING_NEW = "Nichts Neues zu sichern: der Song ist schon so gespeichert."
 def save_take(song: str, message: str) -> Result:
     if not _is_repo():
         return True, NO_GIT
-    path = f"songs/{song}.ly"
-    if not _git("status", "--porcelain", "--untracked-files=all", "--", path)[1].strip():
+    paths = take_paths(song)
+    if not _git("status", "--porcelain", "--untracked-files=all", "--", *paths)[1].strip():
         return True, NOTHING_NEW
-    code, out = _git("add", "--", path)
+    code, out = _git("add", "--", *paths)
     if code:
         return False, out
     # a fresh computer may have no git name yet: then sign as the studio instead of failing
@@ -144,8 +159,8 @@ def save_take(song: str, message: str) -> Result:
         who += ["-c", "user.name=Klangbrücke-Studio"]
     if not _git("config", "user.email")[1].strip():
         who += ["-c", "user.email=studio@localhost"]
-    # only this song, even if other files are staged
-    code, out = _git(*who, "commit", "-m", message.strip(), "--", path)
+    # only this song (and its film.md), even if other files are staged
+    code, out = _git(*who, "commit", "-m", message.strip(), "--", *paths)
     return code == 0, out
 
 

@@ -16,6 +16,8 @@ const QUICK = [
   { label: "Lauter Schluss", text: "Lass den Song am Ende lauter und größer werden." },
 ];
 const NEW_SONG = "Neuer Song: ";
+const NEW_FILM = "Neuer Film: ";
+const FRESH = /^neuer (song|film)\b/i; // starts something new: not about the open song
 
 let log;
 let live = null;        // the bubble that is filling right now
@@ -23,6 +25,7 @@ let liveText = "";
 let context = null;     // {kind, label, loc} from the score / code
 let pauseBlink = 0;     // timer: PAUSE blinks briefly when someone sends during a pause
 let mixContext = null;  // text from the mixer
+let newFor = null;      // film whose "+" started this new song
 
 // --- tiny, safe markdown: **bold**, `code`, line breaks, "- " lists ---------------
 function inline(text) {
@@ -219,6 +222,9 @@ function renderControls() {
   $("#btn-stop").setAttribute("aria-disabled", String(!c.busy));
   $("#btn-newchat").setAttribute("aria-disabled", String(!online || c.busy));
   $("#btn-newsong").setAttribute("aria-disabled", String(blocked));
+  $("#btn-newfilm").setAttribute("aria-disabled", String(blocked));
+  state.newBlocked = blocked; // the song list draws the films' "+" with it
+  for (const b of document.querySelectorAll(".film-new")) b.setAttribute("aria-disabled", String(blocked));
   for (const b of document.querySelectorAll("#chat-quick .pill")) b.setAttribute("aria-disabled", String(blocked));
   renderMeter(c);
   const st = $("#chat-state");
@@ -243,13 +249,15 @@ function submit(text, { songWide = false } = {}) {
   if (!text || c.busy || !c.available) return;
   // a new song must not be mistaken for a change to the song that happens to be open;
   // "Schneller" & co. mean the whole song: a note clicked long ago must not go with it
-  const fresh = /^neuer song\b/i.test(text);
-  const ctx = fresh ? {} : { song: state.current, label: songWide ? null : context?.label, mix: mixContext };
+  const fresh = FRESH.test(text);
+  const ctx = fresh ? (newFor && /^neuer song\b/i.test(text) ? { film: newFor } : {})
+    : { song: state.current, label: songWide ? null : context?.label, mix: mixContext };
   if (!send({ type: "chat.send", text, context: ctx })) return;
   blip("send");
   $("#chat-text").value = "";
   context = null;
   mixContext = null;
+  newFor = null;
   renderContext();
 }
 
@@ -261,17 +269,22 @@ function draft(text, focusEnd = true) {
   if (focusEnd) t.setSelectionRange(text.length, text.length);
 }
 
-// "Neuer Song": fresh conversation (Claude forgets the old song), then a prefilled prompt
-function newSong() {
+// "Neuer Song" / "Neuer Film": fresh conversation (Claude forgets the old song), then a
+// prefilled prompt. The "+" of a film starts a new song in that film.
+function startNew(text, film = null) {
   const c = state.chat || {};
   if (!state.connected || !c.available || c.busy || pausedNow(c)) return;
   blip("select");
   if (c.history?.length) send({ type: "chat.reset" });
   context = null;
   mixContext = null;
+  newFor = film;
   renderContext();
-  draft(NEW_SONG);
+  draft(text);
 }
+
+const newSong = () => startNew(NEW_SONG);
+const newFilm = () => startNew(NEW_FILM);
 
 export function initChat() {
   log = $("#chat-log");
@@ -308,6 +321,8 @@ export function initChat() {
     send({ type: "chat.stop" });
   });
   $("#btn-newsong").addEventListener("click", newSong);
+  $("#btn-newfilm").addEventListener("click", newFilm);
+  on("newsong", ({ film, title }) => startNew(`Neuer Song für „${title}“: `, film));
   $("#btn-newchat").addEventListener("click", () => {
     if (state.chat?.busy) return;
     blip("toggle");

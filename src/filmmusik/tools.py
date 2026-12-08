@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import sys
 import urllib.request
@@ -168,6 +169,121 @@ def soundfont(explicit: Path | None = None, auto: bool = True) -> Path:
     raise ToolError(
         f"Kein SoundFont. Lade {SF_URL}\n  herunter und lege die Datei in den Ordner {SF_DIR}"
     )
+
+
+# --- songs and films ---------------------------------------------------
+#
+# A song ID is the song's path under songs/ without `.ly`, always written with "/":
+# `band` (songs/band.ly, a loose song) or `nachtwald/01-vorspann` (a song of the film
+# `nachtwald`). One folder level at most. A film folder may hold a film.md (optional).
+# Output mirrors the ID: output/<id>.mp3 and .pdf, so a film's music lands in output/<film>/.
+
+SONG_NAME = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+FILM_NAME = r"[a-z0-9][a-z0-9-]{0,47}"  # also a folder name in output/: plain ASCII, never ".studio"
+NAME_RE = re.compile(rf"^{SONG_NAME}\Z")  # \Z: no newline at the end
+FILM_RE = re.compile(rf"^{FILM_NAME}\Z")
+SONG_ID_RE = re.compile(rf"^(?:{FILM_NAME}/)?{SONG_NAME}\Z")
+FILM_NOTES = "film.md"
+FILM_NOTES_MAX = 20_000  # bytes; a film description, not a novel
+
+
+def key(sid: str) -> str:
+    """Flat, unique form of an ID for file names and URLs: `nachtwald~01-vorspann`."""
+    return sid.replace("/", "~")
+
+
+def from_key(k: str) -> str:
+    return k.replace("~", "/", 1)
+
+
+def film_of(sid: str) -> str | None:
+    return sid.split("/", 1)[0] if "/" in sid else None
+
+
+def song_id(p: Path) -> str:
+    """`songs/nachtwald/01-vorspann.ly` -> `nachtwald/01-vorspann` (with "/" on Windows too).
+
+    A file outside songs/ (or deeper than one folder) keeps its plain stem, as before."""
+    try:
+        sid = p.resolve().relative_to(SONGS.resolve()).with_suffix("").as_posix()
+    except (OSError, ValueError):
+        return p.stem
+    return sid if SONG_ID_RE.match(sid) else p.stem
+
+
+def song_file(sid: str) -> Path | None:
+    """`songs/<id>.ly` for a valid ID, if it exists as a real file in a real film folder."""
+    if not isinstance(sid, str) or not SONG_ID_RE.match(sid):
+        return None
+    film = film_of(sid)
+    if film and not _is_film_dir(SONGS / film):
+        return None
+    p = SONGS / f"{sid}.ly"
+    return p if p.is_file() else None
+
+
+def _is_film_dir(d: Path) -> bool:
+    # no symlinked folders: everything a song can touch stays inside the repo
+    return bool(FILM_RE.match(d.name)) and d.is_dir() and not d.is_symlink()
+
+
+def film_dirs() -> list[Path]:
+    if not SONGS.is_dir():
+        return []
+    return sorted(d for d in SONGS.iterdir() if _is_film_dir(d))
+
+
+def _songs_in(folder: Path) -> list[Path]:
+    return [p for p in folder.glob("*.ly") if NAME_RE.match(p.stem) and p.is_file()]
+
+
+def all_songs() -> list[Path]:
+    """Loose songs first (songs/*.ly), then the songs of each film (songs/<film>/*.ly)."""
+    if not SONGS.is_dir():
+        return []
+    loose = sorted(_songs_in(SONGS))
+    return loose + [p for d in film_dirs() for p in sorted(_songs_in(d))]
+
+
+def film_songs(film: str) -> list[Path]:
+    d = SONGS / film
+    return sorted(_songs_in(d)) if _is_film_dir(d) else []
+
+
+def read_film_notes(film: str) -> str | None:
+    """The text of songs/<film>/film.md, or None (missing, a link, or not a film)."""
+    d = SONGS / film
+    p = d / FILM_NOTES
+    if not _is_film_dir(d) or p.is_symlink() or not p.is_file():
+        return None
+    try:
+        with p.open("rb") as f:
+            return f.read(FILM_NOTES_MAX).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def film_info(film: str) -> dict:
+    """Name, title (first `# ` line of film.md) and a short summary (first paragraph)."""
+    text = read_film_notes(film)
+    title, para = None, []
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if s.startswith("# ") and title is None:
+            title = s[2:].strip()
+        elif not s or s.startswith(("#", "-", "*", ">", "|")):
+            if para:
+                break
+        else:
+            para.append(s)
+    summary = " ".join(para)
+    if len(summary) > 240:
+        summary = summary[:239].rstrip() + "…"
+    return {"name": film, "title": title or film, "notes": text is not None, "summary": summary}
+
+
+def films() -> list[dict]:
+    return [film_info(d.name) for d in film_dirs()]
 
 
 # --- misc --------------------------------------------------------------

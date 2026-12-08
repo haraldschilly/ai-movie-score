@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from filmmusik.lysafe import UnsafeLy, check_file, check_source
-from filmmusik.tools import SONGS
+from filmmusik.tools import all_songs, song_id
 
-SONG_FILES = sorted(SONGS.glob("*.ly"))
+SONG_FILES = all_songs()
 PAYLOAD = '#(system "touch /tmp/pwned")'
 
 BLOCKED = {
@@ -105,12 +105,12 @@ def test_allowed(src: str) -> None:
     check_source(src)
 
 
-@pytest.mark.parametrize("song", SONG_FILES, ids=lambda p: p.stem)
+@pytest.mark.parametrize("song", SONG_FILES, ids=song_id)
 def test_every_song_passes(song: Path) -> None:
     check_file(song)
 
 
-@pytest.mark.parametrize("song", SONG_FILES, ids=lambda p: p.stem)
+@pytest.mark.parametrize("song", SONG_FILES, ids=song_id)
 def test_payload_found_on_every_line(song: Path) -> None:
     """Real songs must not confuse the scanner: a payload at the start of any line
     (none of the songs has a multi-line string or block comment) is always found."""
@@ -262,7 +262,7 @@ def _engrave(src: str, tmp_path: Path) -> str:
     return (tmp_path / "song.cropped.svg").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("song", SONG_FILES, ids=lambda p: p.stem)
+@pytest.mark.parametrize("song", SONG_FILES, ids=song_id)
 def test_real_songs_fit_the_svg_allowlist(song: Path, tmp_path: Path) -> None:
     assert _svg_outside_allowlist(_engrave(song.read_text(encoding="utf-8"), tmp_path)) == []
 

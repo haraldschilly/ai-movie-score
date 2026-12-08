@@ -18,6 +18,18 @@ songs/abenteuer.ly  ──LilyPond──▶  output/abenteuer.pdf   (Noten zum A
 
 Die Quelle ist immer die `.ly`-Datei in `songs/`. Sie ist ein Textfile mit Noten
 und Kommentaren. Alles in `output/` wird daraus erzeugt und nicht eingecheckt.
+
+**Mehrere Stücke für einen Film?** Dann bekommt der Film einen eigenen Ordner, und die MP3s
+landen gesammelt in einem Ordner für das Videoprogramm. Die optionale Filmmappe `film.md`
+erzählt Claude, worum es im Film geht und wie alles klingen soll:
+
+```
+songs/nachtwald/film.md          (optional: Handlung, Klang für alle Stücke)
+songs/nachtwald/01-vorspann.ly  ──▶  output/nachtwald/01-vorspann.mp3 + .pdf
+songs/nachtwald/02-jagd.ly      ──▶  output/nachtwald/02-jagd.mp3 + .pdf
+```
+
+Sag Claude einfach „Ich mache einen neuen Film“ oder klick im Studio auf „+ Neuer Film“.
 Zum Reinhören ohne Einrichtung liegen fertige MP3s und PDFs der Beispielsongs in `examples/`,
 jeweils mit dem Prompt, aus dem sie entstanden sind (`.txt`).
 
@@ -107,6 +119,7 @@ Selbst prüfen oder ohne Claude rendern (in einem Terminal im Repo-Ordner):
 uv run check                 # ist alles da? lädt fehlende Teile
 uv run render                # alle Songs
 uv run render band --open    # songs/band.ly rendern und abspielen
+uv run render nachtwald      # alle Stücke des Films songs/nachtwald/
 uv run studio                # Studio-Oberfläche im Browser
 ```
 
