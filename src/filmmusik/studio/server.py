@@ -28,6 +28,7 @@ from typing import Any
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.convertors import Convertor, register_url_convertor
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route, WebSocketRoute
@@ -35,7 +36,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ..check import running_studio
-from ..tools import OUT, ToolError, lilypond_exe, setup_console, soundfont
+from ..tools import OUT, ToolError, from_key, key, lilypond_exe, setup_console, soundfont
 from . import library
 from .engrave import STUDIO, read_json, song_dir
 from .hub import Hub
@@ -50,6 +51,22 @@ NO_CACHE = {"Cache-Control": "no-cache"}
 # only fetch()es them and cleans the SVG in score.js.
 INERT = {**NO_CACHE, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
          "X-Content-Type-Options": "nosniff"}
+
+
+class SongConvertor(Convertor):
+    """A song in a URL: `band` or `nachtwald~01-vorspann` (one path segment), handed to the
+    handlers as the ID `nachtwald/01-vorspann`. Whether it is valid, library.song_path decides."""
+
+    regex = r"[A-Za-z0-9][A-Za-z0-9_~-]{0,127}"
+
+    def convert(self, value: str) -> str:
+        return from_key(value)
+
+    def to_string(self, value: str) -> str:
+        return key(value)
+
+
+register_url_convertor("song", SongConvertor())
 
 
 class StudioFiles(StaticFiles):
@@ -76,6 +93,7 @@ class Studio:
             "type": "hello",
             "status": self.status,
             "songs": library.song_list(),
+            "films": library.films(),
             "engraving": self.watcher.busy,
             "mastering": sorted(self.master.running),
             "chat": self.chat.state() if self.chat else {"available": False},
@@ -154,6 +172,9 @@ def make_app(studio: Studio) -> LocalOnly:
     async def songs(request: Request) -> Response:
         return JSONResponse(library.song_list())
 
+    async def films(request: Request) -> Response:
+        return JSONResponse(library.films())
+
     async def song(request: Request) -> Response:
         name = request.path_params["name"]
         path = library.song_path(name)
@@ -207,8 +228,9 @@ def make_app(studio: Studio) -> LocalOnly:
             return not_found()
         headers = dict(NO_CACHE)
         if request.query_params.get("download"):
-            title = (library.summary(name) or {}).get("title") or name
-            headers["Content-Disposition"] = download_disposition(title, name)
+            stem = name.rsplit("/", 1)[-1]
+            title = (library.summary(name) or {}).get("title") or stem
+            headers["Content-Disposition"] = download_disposition(title, stem)
         return FileResponse(p, media_type="audio/mpeg", headers=headers)
 
     async def master_start(request: Request) -> Response:
@@ -273,13 +295,14 @@ def make_app(studio: Studio) -> LocalOnly:
     routes = [
         Route("/api/state", state),
         Route("/api/songs", songs),
-        Route("/api/songs/{name}", song, methods=["GET", "PUT"]),
-        Route("/api/songs/{name}/notes", notes),
-        Route("/api/songs/{name}/engrave", engrave_info),
-        Route("/api/songs/{name}/score.svg", studio_file("score.svg", "image/svg+xml")),
-        Route("/api/songs/{name}/score.midi", studio_file("score.midi", "audio/midi")),
-        Route("/api/songs/{name}/master.mp3", master_mp3),
-        Route("/api/songs/{name}/master", master_start, methods=["POST"]),
+        Route("/api/films", films),
+        Route("/api/songs/{name:song}", song, methods=["GET", "PUT"]),
+        Route("/api/songs/{name:song}/notes", notes),
+        Route("/api/songs/{name:song}/engrave", engrave_info),
+        Route("/api/songs/{name:song}/score.svg", studio_file("score.svg", "image/svg+xml")),
+        Route("/api/songs/{name:song}/score.midi", studio_file("score.midi", "audio/midi")),
+        Route("/api/songs/{name:song}/master.mp3", master_mp3),
+        Route("/api/songs/{name:song}/master", master_start, methods=["POST"]),
         Route("/soundfont.sf2", sf2),
         Route("/score-fonts/{file}", score_font),
         WebSocketRoute("/ws", ws),

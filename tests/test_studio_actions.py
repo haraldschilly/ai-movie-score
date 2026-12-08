@@ -8,14 +8,17 @@ from pathlib import Path
 
 import pytest
 
+from filmmusik import tools
 from filmmusik.studio import actions
 
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     songs = tmp_path / "songs"
-    songs.mkdir()
+    (songs / "nachtwald").mkdir(parents=True)
     (songs / "band.ly").write_text("{ c'1 }\n", encoding="utf-8")
+    (songs / "nachtwald" / "01-vorspann.ly").write_text("{ c'1 }\n", encoding="utf-8")
+    (songs / "nachtwald" / "02-jagd.ly").write_text("{ c'1 }\n", encoding="utf-8")
     (tmp_path / "AGENTS.md").write_text("geheim\n", encoding="utf-8")
     git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.org"]
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
@@ -23,6 +26,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     subprocess.run([*git, "commit", "-qm", "start"], cwd=tmp_path, check=True)
     monkeypatch.setattr(actions, "ROOT", tmp_path)
     monkeypatch.setattr(actions, "SONGS", songs)
+    monkeypatch.setattr(tools, "SONGS", songs)
     monkeypatch.setenv("GIT_AUTHOR_NAME", "T")
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@example.org")
     monkeypatch.setenv("GIT_COMMITTER_NAME", "T")
@@ -94,6 +98,7 @@ def test_without_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "songs" / "band.ly").write_text("{ c'1 }", encoding="utf-8")
     monkeypatch.setattr(actions, "ROOT", tmp_path)
     monkeypatch.setattr(actions, "SONGS", tmp_path / "songs")
+    monkeypatch.setattr(tools, "SONGS", tmp_path / "songs")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     ok, text = actions.run("save_take", {"song": "band", "message": "x"})
     assert ok and "keinen Git-Verlauf" in text
@@ -109,6 +114,7 @@ def test_no_commit_into_a_repo_further_up(tmp_path: Path, monkeypatch: pytest.Mo
     (project / "songs" / "x.ly").write_text("{ c'1 }", encoding="utf-8")
     monkeypatch.setattr(actions, "ROOT", project)
     monkeypatch.setattr(actions, "SONGS", project / "songs")
+    monkeypatch.setattr(tools, "SONGS", project / "songs")
     ok, text = actions.run("save_take", {"song": "x", "message": "x"})
     assert ok and "keinen Git-Verlauf" in text
     assert subprocess.run(["git", "log"], cwd=tmp_path, capture_output=True).returncode != 0  # still no commit
@@ -162,3 +168,65 @@ def test_new_song_is_saved_even_if_untracked_files_are_hidden(repo: Path) -> Non
 def test_trailing_newline_is_not_a_name(repo: Path) -> None:
     assert actions.problem("old_song_version", {"song": "band", "revision": "HEAD\n"})
     assert actions.problem("render_song", {"song": "band\n"})
+
+
+# --- films: songs/<film>/<song>.ly, ID `film/song` ---------------------------------------------
+
+def _last_commit(repo: Path) -> list[str]:
+    return subprocess.run(["git", "show", "--name-only", "--format=%s", "HEAD"], cwd=repo,
+                          capture_output=True, text=True).stdout.split("\n")
+
+
+def test_save_take_of_a_film_song_includes_film_md(repo: Path) -> None:
+    film = repo / "songs" / "nachtwald"
+    (film / "01-vorspann.ly").write_text("{ d'1 }\n", encoding="utf-8")
+    (film / "02-jagd.ly").write_text("{ e'1 }\n", encoding="utf-8")  # another song: not part of this take
+    (film / "film.md").write_text("# Die Nacht im Wald\n", encoding="utf-8")
+    ok, text = actions.run("save_take", {"song": "nachtwald/01-vorspann", "message": "nachtwald/01-vorspann: d"})
+    assert ok, text
+    last = _last_commit(repo)
+    assert last[0] == "nachtwald/01-vorspann: d"
+    assert "songs/nachtwald/01-vorspann.ly" in last and "songs/nachtwald/film.md" in last
+    assert "songs/nachtwald/02-jagd.ly" not in last
+
+
+def test_save_take_of_a_film_song_without_film_md(repo: Path) -> None:
+    (repo / "songs" / "nachtwald" / "02-jagd.ly").write_text("{ f'1 }\n", encoding="utf-8")
+    ok, text = actions.run("save_take", {"song": "nachtwald/02-jagd", "message": "nachtwald/02-jagd: f"})
+    assert ok, text
+    assert [f for f in _last_commit(repo)[1:] if f] == ["songs/nachtwald/02-jagd.ly"]
+
+
+def test_only_film_md_changed_is_saved_too(repo: Path) -> None:
+    (repo / "songs" / "nachtwald" / "film.md").write_text("# Neu\n", encoding="utf-8")
+    ok, text = actions.run("save_take", {"song": "nachtwald/01-vorspann", "message": "Filmmappe"})
+    assert ok and text != actions.NOTHING_NEW
+    assert "songs/nachtwald/film.md" in _last_commit(repo)
+
+
+def test_film_song_history_and_old_version(repo: Path) -> None:
+    sid = "nachtwald/01-vorspann"
+    (repo / "songs" / "nachtwald" / "01-vorspann.ly").write_text("{ g'1 }\n", encoding="utf-8")
+    assert actions.run("save_take", {"song": sid, "message": f"{sid}: g"})[0]
+    ok, hist = actions.run("song_history", {"song": sid})
+    assert ok and f"{sid}: g" in hist
+    ok, old = actions.run("old_song_version", {"song": sid, "revision": "HEAD~1"})
+    assert (ok, old) == (True, "{ c'1 }\n")
+    ok, diff = actions.run("song_diff", {"song": sid, "revision": "HEAD~1"})
+    assert ok and "+{ g'1 }" in diff
+
+
+def test_render_a_film_song(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    monkeypatch.setattr(actions, "_run", lambda argv, timeout=300: (calls.append(argv), (0, "fertig"))[1])
+    assert actions.run("render_song", {"song": "nachtwald/02-jagd"}) == (True, "fertig")
+    assert calls == [[sys.executable, "-m", "filmmusik.render", "nachtwald/02-jagd"]]
+
+
+@pytest.mark.parametrize("song", [
+    "nachtwald/../band", "nachtwald/gibtsnicht", "a/b/c", "/band", "nachtwald/", "Nachtwald/01-vorspann",
+    "nachtwald/01-vorspann\n", "nachtwald~01-vorspann", "02-jagd",
+])
+def test_film_song_names(repo: Path, song: str) -> None:
+    assert actions.problem("render_song", {"song": song})
+    assert actions.problem("save_take", {"song": song, "message": "x"})

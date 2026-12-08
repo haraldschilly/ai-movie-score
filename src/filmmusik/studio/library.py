@@ -2,27 +2,30 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-from .. import sandbox
-from ..tools import OUT, SONGS, ToolError, ffmpeg_exe, fluidsynth_exe, lilypond_exe, rel, soundfont
+from .. import sandbox, tools
+from ..tools import OUT, SONG_ID_RE, ToolError, ffmpeg_exe, film_of, fluidsynth_exe, lilypond_exe, rel, soundfont
 from . import songs
 from .engrave import read_json, song_dir
 
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")  # \Z: no newline at the end
+# A song is named by its ID everywhere in the studio: `band` or `nachtwald/01-vorspann`
+# (tools.song_id). URLs carry it as `nachtwald~01-vorspann` (server.SongConvertor).
+ID_RE = SONG_ID_RE
 
 
 def song_path(name: str) -> Path | None:
-    """`songs/<name>.ly` for a safe name, else None (no path tricks)."""
-    if not NAME_RE.match(name):
-        return None
-    p = SONGS / f"{name}.ly"
-    return p if p.is_file() else None
+    """`songs/<id>.ly` for a safe ID, else None (no path tricks, no linked film folders)."""
+    return tools.song_file(name)
 
 
 def all_songs() -> list[Path]:
-    return sorted(p for p in SONGS.glob("*.ly") if NAME_RE.match(p.stem))
+    return tools.all_songs()
+
+
+def films() -> list[dict]:
+    """Every film folder with title and summary from its film.md, also films without songs."""
+    return tools.films()
 
 
 def merge_tracks(staves: list[dict], tracks: list[dict]) -> list[dict]:
@@ -76,6 +79,7 @@ def summary(name: str) -> dict | None:
     if not p:
         return None
     meta = songs.parse(p)
+    film = film_of(name)
     mtime = p.stat().st_mtime
     d = song_dir(name)
     eng = read_json(d / "engrave.json") or {}
@@ -89,7 +93,10 @@ def summary(name: str) -> dict | None:
     mp3_mtime = mp3.stat().st_mtime if mp3.exists() else None
     return {
         **{k: v for k, v in meta.items() if k != "staves"},
-        "file": rel(p),
+        "name": name,
+        "stem": p.stem,
+        "film": film,
+        "file": rel(p).replace("\\", "/"),
         "mtime": mtime,
         "duration": data["duration"] if data else None,
         "bars": len(data["bars"]) if data else None,
@@ -106,14 +113,14 @@ def summary(name: str) -> dict | None:
             "exists": mp3_mtime is not None,
             "mtime": mp3_mtime,
             "stale": mp3_mtime is not None and mp3_mtime < mtime,
-            "file": rel(mp3),
-            "folder": str(OUT),
+            "file": rel(mp3).replace("\\", "/"),
+            "folder": str(mp3.parent),
         },
     }
 
 
 def song_list() -> list[dict]:
-    return [s for s in (summary(p.stem) for p in all_songs()) if s]
+    return [s for s in (summary(tools.song_id(p)) for p in all_songs()) if s]
 
 
 def system_status(auto: bool = False) -> dict:

@@ -60,6 +60,9 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
   welcher Song offen ist und worauf das Kind geklickt hat. Dort gibt es keine Shell: statt
   `uv run render` und `git` nimmst du die Studio-Werkzeuge `mcp__studio__render_song`,
   `mcp__studio__save_take`, `mcp__studio__song_history` … (genau mit diesen Namen, siehe `docs/studio.md`). Wird etwas abgelehnt, versuch es nicht anders.
+  Ein Song im Film heißt dort `<film>/<name>` (`nachtwald/01-vorspann`);
+  `mcp__studio__save_take` sichert seine `film.md` gleich mit. Die Zeile `[Studio: …]` nennt den
+  Film und seine Filmmappe.
 
 ## Filme (Projekte)
 

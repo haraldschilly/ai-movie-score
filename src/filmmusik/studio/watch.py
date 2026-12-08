@@ -1,4 +1,5 @@
-"""Watch `songs/*.ly` and `output/*.mp3` and keep the live preview up to date.
+"""Watch the songs (`songs/*.ly`, `songs/<film>/*.ly`), the films and the masters
+(`output/<id>.mp3`) and keep the live preview up to date.
 
 Polling the modification times twice a second is plenty for a handful of
 files, needs no extra package and also works on network drives.
@@ -11,7 +12,9 @@ import sys
 import time
 import traceback
 
-from ..tools import OUT
+from pathlib import Path
+
+from ..tools import FILM_RE, OUT, song_id
 from . import library
 from .engrave import engrave, needs_engrave
 from .hub import Hub
@@ -23,6 +26,15 @@ SETTLE = 0.4  # wait until a file has stopped changing (editors save in steps)
 def _warn(where: str) -> None:
     print(f"Klangbrücke: Fehler in {where} (läuft weiter):", file=sys.stderr)
     traceback.print_exc()
+
+
+def masters() -> dict[str, Path]:
+    """Song ID -> MP3: output/<song>.mp3 and output/<film>/<song>.mp3."""
+    out = {p.stem: p for p in OUT.glob("*.mp3")}
+    for p in OUT.glob("*/*.mp3"):
+        if FILM_RE.match(p.parent.name):
+            out[f"{p.parent.name}/{p.stem}"] = p
+    return out
 
 
 def safe_summary(name: str) -> dict | None:
@@ -43,6 +55,7 @@ class Watcher:
         self.queue: asyncio.Queue[str] = asyncio.Queue()
         self.queued: set[str] = set()
         self.busy: str | None = None
+        self.films: list[dict] | None = None
 
     def enqueue(self, name: str) -> None:
         if name not in self.queued:
@@ -54,11 +67,12 @@ class Watcher:
         try:
             mtimes = {p: p.stat().st_mtime for p in library.all_songs() if p.exists()}
             for p in sorted(mtimes, key=mtimes.get, reverse=True):
-                self.ly[p.stem] = mtimes[p]
+                self.ly[song_id(p)] = mtimes[p]
                 if needs_engrave(p):
-                    self.enqueue(p.stem)
-            for p in OUT.glob("*.mp3"):
-                self.mp3[p.stem] = p.stat().st_mtime
+                    self.enqueue(song_id(p))
+            for name, p in masters().items():
+                self.mp3[name] = p.stat().st_mtime
+            self.films = library.films()
         except Exception:  # noqa: BLE001 - scan() catches up on the next round
             _warn("Start-Durchlauf")
         worker = asyncio.create_task(self.worker())
@@ -75,8 +89,13 @@ class Watcher:
     def scan(self) -> None:
         now = time.monotonic()
         seen = set()
+        films = library.films()
+        if films != self.films:
+            # before the songs: a new film's header is there when its first song arrives
+            self.films = films
+            self.hub.publish({"type": "films_changed", "films": films})
         for p in library.all_songs():
-            name = p.stem
+            name = song_id(p)
             seen.add(name)
             try:
                 m = p.stat().st_mtime
@@ -97,15 +116,15 @@ class Watcher:
                 del self.changed_at[name]
                 self.enqueue(name)
 
-        for p in OUT.glob("*.mp3"):
+        for name, p in masters().items():
             try:
                 m = p.stat().st_mtime
             except OSError:
                 continue
-            if self.mp3.get(p.stem) != m:
-                self.mp3[p.stem] = m
-                self.hub.publish({"type": "master_updated", "name": p.stem,
-                                  "song": safe_summary(p.stem)})
+            if self.mp3.get(name) != m:
+                self.mp3[name] = m
+                self.hub.publish({"type": "master_updated", "name": name,
+                                  "song": safe_summary(name)})
 
     async def worker(self) -> None:
         while True:

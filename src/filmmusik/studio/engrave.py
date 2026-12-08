@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .. import lysafe, sandbox
 from ..render import run
-from ..tools import OUT, lilypond_exe, rel
+from ..tools import OUT, key, lilypond_exe, rel, song_id
 from . import midi
 
 STUDIO = OUT / ".studio"
@@ -40,7 +40,9 @@ NOISE = ("ignoring unsupported formats",)
 
 
 def song_dir(name: str) -> Path:
-    return STUDIO / name
+    """output/.studio/<key>/ for a song ID: flat, so `nachtwald/01-vorspann` and
+    `piraten/01-vorspann` never share a folder (and nothing nests inside a song's folder)."""
+    return STUDIO / key(name)
 
 
 def read_json(path: Path) -> dict | None:
@@ -70,7 +72,7 @@ def diagnostics(log: str) -> tuple[list[dict], list[dict]]:
 
 
 def needs_engrave(song: Path) -> bool:
-    info = read_json(song_dir(song.stem) / "engrave.json")
+    info = read_json(song_dir(song_id(song)) / "engrave.json")
     try:
         return (not info or info.get("source_mtime") != song.stat().st_mtime
                 or info.get("version") != PREVIEW_VERSION)
@@ -80,7 +82,7 @@ def needs_engrave(song: Path) -> bool:
 
 def engrave(song: Path) -> dict:
     """Blocking; call it from a worker thread."""
-    name = song.stem
+    name = song_id(song)
     dest = song_dir(name)
     source_mtime = song.stat().st_mtime
     t0 = time.monotonic()
@@ -101,7 +103,7 @@ def engrave(song: Path) -> dict:
     # a fresh folder per run: two runs of the same song (e.g. two studios open) must not
     # clear each other's files, which looked like "LilyPond-Fehler in Zeile 0"
     STUDIO.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{name}-", dir=STUDIO))
+    tmp = Path(tempfile.mkdtemp(prefix=f".tmp-{key(name)}-", dir=STUDIO))
     try:
         return _engrave_in(song, source, name, dest, tmp, source_mtime, t0)
     finally:
@@ -115,18 +117,19 @@ def _engrave_in(song: Path, source: str, name: str, dest: Path, tmp: Path,
     # may have changed since) and runs in the sandbox where there is one (Linux, sandbox.py)
     copy = tmp / song.name
     copy.write_text(source, encoding="utf-8")
+    stem = song.stem  # file names inside the job folder
     r = run(
         sandbox.wrap([lilypond_exe(), "--svg", "-dcrop", "-dno-print-pages", "--loglevel=WARN",
-                      f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / name), rel(copy)],
+                      f"-dinclude-settings={Path(rel(SETTINGS)).as_posix()}", "-o", rel(tmp / stem), rel(copy)],
                      writable=tmp, readable=[SETTINGS]),
         check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
     )
     log = "\n".join(line for line in (r.stderr or "").splitlines() if not any(n in line for n in NOISE))
     log = log.replace(rel(copy), rel(song)).replace(copy.as_posix(), rel(song))
     errors, warnings = diagnostics(log)
-    svg = tmp / f"{name}.cropped.svg"
-    mid = next((tmp / f"{name}{e}" for e in (".midi", ".mid")
-                if (tmp / f"{name}{e}").exists() or (tmp / f"{name}{e}").is_symlink()), None)
+    svg = tmp / f"{stem}.cropped.svg"
+    mid = next((tmp / f"{stem}{e}" for e in (".midi", ".mid")
+                if (tmp / f"{stem}{e}").exists() or (tmp / f"{stem}{e}").is_symlink()), None)
     dest.mkdir(parents=True, exist_ok=True)
     # only regular files come out of the job folder (no links or FIFOs the song may have left)
     ok = r.returncode == 0 and sandbox.take(svg, dest / "score.svg")

@@ -28,6 +28,13 @@ ALLOWED: list[tuple[str, dict[str, Any]]] = [
     ("Glob", {"pattern": "AGENTS.md"}),
     ("Glob", {"pattern": "docs/*.md"}),
     ("Write", {"file_path": "songs/neu.ly", "content": '\\version "2.24.0"\n{ c\'1 }'}),
+    # films: songs/<film>/<name>.ly (the folder may be new) and the film's film.md
+    ("Write", {"file_path": "songs/sub/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/nachtwald/01-vorspann.ly", "content": '\\version "2.24.0"\n{ c\'1 }'}),
+    ("Write", {"file_path": "songs/nachtwald/film.md", "content": "# Die Nacht im Wald\n\n## Worum geht es?\n"}),
+    ("Read", {"file_path": "songs/nachtwald/film.md"}),
+    ("Glob", {"pattern": "songs/**/*.ly"}),
+    ("Glob", {"pattern": "songs/nachtwald/*.ly"}),
     ("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120", "new_string": "4 = 132"}),
     # #7: a fragment that ends inside a string is fine, the whole file is checked
     ("Edit", {"file_path": "songs/band.ly", "old_string": 'ca. 20 Sekunden"', "new_string": 'ca. 25 Sekunden"'}),
@@ -59,8 +66,26 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     ("Grep", {"pattern": "x", "path": "/etc"}),
     # writing: only songs, and no code in them
     ("Write", {"file_path": "AGENTS.md", "content": "x"}),
-    ("Write", {"file_path": "songs/sub/x.ly", "content": "{ c'1 }"}),
     ("Write", {"file_path": "songs/Neu Song.ly", "content": "{ c'1 }"}),
+    # films: one folder level, film names like song names, only .ly and film.md
+    ("Write", {"file_path": "songs/a/b/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/Film 1/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/Nachtwald/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/über/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/../x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/f/../../x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/.git/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/.studio/x.ly", "content": "{ c'1 }"}),
+    ("Write", {"file_path": "songs/f/x.md", "content": "x"}),
+    ("Write", {"file_path": "songs/f/film.txt", "content": "x"}),
+    ("Write", {"file_path": "songs/film.md", "content": "x"}),
+    ("Write", {"file_path": "songs/f/sub/film.md", "content": "x"}),
+    ("Write", {"file_path": "songs/f/film.md", "content": "x" * 30_000}),
+    ("Write", {"file_path": "songs/f/film.md", "content": "a\x00b"}),
+    ("Write", {"file_path": "songs/f/x.ly", "content": '#(system "x")'}),
+    ("Edit", {"file_path": "songs/f/x.ly", "old_string": "c", "new_string": "$x"}),
+    ("Write", {"file_path": "songs/band/x.ly", "content": "{ c'1 }"}),  # film named like a song
+    ("Write", {"file_path": "/etc/film.md", "content": "x"}),
     ("Write", {"file_path": "songs/neu.ly", "content": '#(system "x")'}),
     ("Edit", {"file_path": "songs/neu.ly", "old_string": "c", "new_string": '\\include "/etc/x"'}),
     ("Edit", {"file_path": "songs/band.ly", "old_string": "4 = 120", "new_string": '4 = 120 #(system "x")'}),
@@ -95,6 +120,12 @@ DENIED: list[tuple[str, dict[str, Any]]] = [
     (S + "save_take", {"song": "band"}),
     (S + "save_take", {"song": "band", "message": ""}),
     (S + "save_take", {"song": "AGENTS", "message": "x"}),
+    (S + "render_song", {"song": "nachtwald/gibtsnicht"}),
+    (S + "render_song", {"song": "a/b/c"}),
+    (S + "render_song", {"song": "/band"}),
+    (S + "render_song", {"song": "sub/../band"}),
+    (S + "render_song", {"song": "Nachtwald/x"}),
+    (S + "render_song", {"song": "nachtwald\\x"}),
     (S + "song_history", {"count": 9999}),
     (S + "song_diff", {"song": "band", "revision": "--output=/tmp/x"}),
     (S + "song_diff", {"song": "band", "revision": "--no-index"}),
@@ -230,3 +261,81 @@ def test_hint_names_the_tools_as_claude_must_call_them() -> None:
         assert f"`{S}{name}`" in STUDIO_HINWEIS
     for name in ("render_song", "save_take", "song_history"):  # the ones AGENTS.md mentions
         assert f"`{S}{name}`" in agents and f"`{name}`" not in agents
+
+
+# --- films in a fake songs/ folder ---------------------------------------------------------
+
+
+@pytest.fixture
+def films(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    from filmmusik import tools
+    from filmmusik.studio import chat
+
+    root = tmp_path / "repo"
+    songs = root / "songs"
+    (songs / "nachtwald").mkdir(parents=True)
+    (songs / "band.ly").write_text("{ c'1 }", encoding="utf-8")
+    (songs / "nachtwald" / "01-vorspann.ly").write_text("{ c'1 }", encoding="utf-8")
+    (songs / "nachtwald" / "film.md").write_text("# Die Nacht im Wald\n\nZwei Freunde.\n", encoding="utf-8")
+    for mod in (tools, chat):
+        monkeypatch.setattr(mod, "ROOT", root)
+        monkeypatch.setattr(mod, "SONGS", songs)
+    return songs
+
+
+@pytest.mark.parametrize("case", [
+    (S + "render_song", {"song": "nachtwald/01-vorspann"}),
+    (S + "save_take", {"song": "nachtwald/01-vorspann", "message": "nachtwald/01-vorspann: neu"}),
+    (S + "song_history", {"song": "nachtwald/01-vorspann"}),
+    ("Edit", {"file_path": "songs/nachtwald/film.md", "old_string": "Zwei", "new_string": "Drei"}),
+    ("Write", {"file_path": "songs/nachtwald/02-jagd.ly", "content": "{ c'1 }"}),
+], ids=_id)
+def test_film_allowed(films: Path, case: tuple[str, dict[str, Any]]) -> None:
+    assert check_tool(*case) is None
+
+
+def test_song_named_like_a_film_is_refused(films: Path) -> None:
+    reason = check_tool("Write", {"file_path": "songs/nachtwald.ly", "content": "{ c'1 }"})
+    assert reason and "schon ein Film" in reason
+    reason = check_tool("Write", {"file_path": "songs/band/x.ly", "content": "{ c'1 }"})
+    assert reason and "schon ein Song" in reason
+
+
+def test_edit_of_film_notes_needs_the_real_text(films: Path) -> None:
+    reason = check_tool("Edit", {"file_path": "songs/nachtwald/film.md", "old_string": "nicht da", "new_string": "x"})
+    assert reason and "Read" in reason
+
+
+def test_linked_film_folder_is_refused(films: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "draussen"
+    outside.mkdir()
+    try:
+        (films / "link").symlink_to(outside, target_is_directory=True)
+        (films / "nachtwald" / "spiegel.md").symlink_to(films.parent / "AGENTS.md")
+    except OSError:
+        pytest.skip("keine Symlinks auf diesem System")
+    assert check_tool("Write", {"file_path": "songs/link/x.ly", "content": "{ c'1 }"})
+    assert check_tool("Write", {"file_path": "songs/link/film.md", "content": "x"})
+    assert check_tool(S + "render_song", {"song": "link/x"})
+
+
+def test_chips_for_films(films: Path) -> None:
+    chip = tool_chip("Write", {"file_path": "songs/nachtwald/01-vorspann.ly"})
+    assert (chip["label"], chip["detail"]) == ("Noten schreiben", "NACHTWALD/01-VORSPANN")
+    chip = tool_chip("Edit", {"file_path": "songs/nachtwald/film.md"})
+    assert (chip["label"], chip["detail"]) == ("Filmmappe schreiben", "NACHTWALD")
+    chip = tool_chip("Read", {"file_path": "songs/nachtwald/film.md"})
+    assert (chip["label"], chip["detail"]) == ("Liest Filmmappe", "NACHTWALD")
+    assert tool_chip(S + "render_song", {"song": "nachtwald/01-vorspann"})["detail"] == "NACHTWALD/01-VORSPANN"
+
+
+def test_context_line_names_the_film(films: Path) -> None:
+    from filmmusik.studio.chat import Chat
+
+    head = Chat._prompt(None, "Hallo", {"song": "nachtwald/01-vorspann"}).splitlines()[0]  # type: ignore[arg-type]
+    assert "songs/nachtwald/01-vorspann.ly" in head and "„Die Nacht im Wald“" in head
+    assert "songs/nachtwald/film.md" in head
+    head = Chat._prompt(None, "Neuer Song für Die Nacht im Wald: ", {"film": "nachtwald"}).splitlines()[0]  # type: ignore[arg-type]
+    assert "neue Stücke kommen nach songs/nachtwald/" in head
+    head = Chat._prompt(None, "x", {"film": "../etc"}).splitlines()[0]  # type: ignore[arg-type]
+    assert head == "[Studio: kein Song offen]"
