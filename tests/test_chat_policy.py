@@ -339,3 +339,52 @@ def test_context_line_names_the_film(films: Path) -> None:
     assert "neue Stücke kommen nach songs/nachtwald/" in head
     head = Chat._prompt(None, "x", {"film": "../etc"}).splitlines()[0]  # type: ignore[arg-type]
     assert head == "[Studio: kein Song offen]"
+
+
+def test_film_notes_travel_with_every_film_message(films: Path) -> None:
+    """The film.md is in the prompt itself: Claude need not remember to read it."""
+    from filmmusik.studio.chat import Chat
+
+    for ctx in ({"song": "nachtwald/01-vorspann"}, {"film": "nachtwald"},
+                {"song": "nachtwald/01-vorspann", "label": "Takt 3"}):
+        prompt = Chat._prompt(None, "Mach es schneller.", ctx)  # type: ignore[arg-type]
+        lines = prompt.splitlines()
+        assert lines[0].startswith("[Studio: ") and "Filmmappe steht unten" in lines[0]
+        assert lines[1] == "--- Filmmappe songs/nachtwald/film.md (gilt für alle Stücke dieses Films) ---"
+        assert lines[2:5] == ["# Die Nacht im Wald", "", "Zwei Freunde."]
+        assert lines[5] == "--- Ende Filmmappe ---"
+        assert prompt.endswith("\n\nMach es schneller.")  # the child's words come last
+
+
+@pytest.mark.parametrize("ctx", [{"song": "band"}, {}, {"film": "../etc"}, {"film": "gibtsnicht"},
+                                 {"song": "../nachtwald/01-vorspann"}])
+def test_no_film_notes_outside_a_film(films: Path, ctx: dict) -> None:
+    from filmmusik.studio.chat import Chat
+
+    prompt = Chat._prompt(None, "Hallo", ctx)  # type: ignore[arg-type]
+    assert "Filmmappe" not in prompt and prompt.endswith("]\nHallo")
+
+
+def test_film_without_notes_says_so(films: Path) -> None:
+    from filmmusik.studio.chat import Chat
+
+    (films / "nachtwald" / "film.md").unlink()
+    prompt = Chat._prompt(None, "Hallo", {"film": "nachtwald"})  # type: ignore[arg-type]
+    assert "noch ohne film.md" in prompt and "--- Filmmappe" not in prompt
+
+
+def test_long_film_notes_are_cut_for_the_prompt(films: Path) -> None:
+    from filmmusik.studio import chat
+
+    (films / "nachtwald" / "film.md").write_text("# Lang\n\n" + "Wald " * 3000, encoding="utf-8")
+    brief = chat.film_brief("nachtwald")
+    assert brief is not None and "(gekürzt, die ganze Datei liest du mit Read)" in brief
+    assert len(brief) < chat.FILM_BRIEF_MAX + 300
+    assert chat.film_brief("../etc") is None and chat.film_brief(None) is None  # type: ignore[arg-type]
+
+
+def test_studio_hint_says_the_notes_are_optional() -> None:
+    from filmmusik.studio.chat import STUDIO_HINWEIS
+
+    assert "freiwillig" in STUDIO_HINWEIS and "Frag nicht extra" in STUDIO_HINWEIS
+    assert "noch offen" in STUDIO_HINWEIS and "--- Filmmappe" in STUDIO_HINWEIS

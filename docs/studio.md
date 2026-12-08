@@ -142,6 +142,7 @@ WebSocket (dort gilt kein CORS).
 | `GET /api/state` | Startzustand: Systemstatus, Songs, laufende Vorschau/Master, Chat |
 | `GET /api/songs` | Songliste mit Zusammenfassung |
 | `GET /api/films` | Filme: `{name, title, notes, summary}` (Titel und erster Absatz aus `film.md`) |
+| `POST /api/films` | „+ Neuer Film“: `{title, about, moods}`, alles freiwillig → `201 {film, films}`; legt `songs/<film>/film.md` an (`tools.create_film`), `400 {error}` nur wenn nichts angelegt werden kann |
 | `GET /api/songs/{name}` | Zusammenfassung + Quelltext |
 | `PUT /api/songs/{name}` | Speichern `{source, mtime}`; `409` mit aktueller Fassung, wenn die Datei inzwischen geändert wurde |
 | `GET /api/songs/{name}/notes` | `notes.json`: Tempo- und Taktkarte, Spuren mit Noten in Sekunden |
@@ -262,8 +263,8 @@ Verlauf und Sitzung liegen in `output/.studio/chat.json`; „Neues Gespräch“ 
 ein frisches Gespräch, „Stopp“ unterbricht Claude. Die blaue Pill „+ Neuer Song“ über der Songliste
 beginnt ebenfalls ein frisches Gespräch und füllt „Neuer Song: “ ins Eingabefeld; Nachrichten, die mit
 „Neuer Song“ oder „Neuer Film“ anfangen, schicken den offenen Song nicht als Bezug mit. Darunter
-startet „+ Neuer Film“ genauso ein Gespräch für einen neuen Film (Claude legt `songs/<film>/` und,
-wenn das Kind etwas über den Film erzählt, `film.md` an). Modell: standardmäßig Opus
+legt „+ Neuer Film“ einen Film direkt an (siehe „Filme“) und beginnt dann ein frisches Gespräch für
+sein erstes Stück. Modell: standardmäßig Opus
 (`DEFAULT_MODEL` in `chat.py`), ein anderes über die Umgebungsvariable `STUDIO_MODEL`
 (z. B. `STUDIO_MODEL=sonnet uv run studio`).
 
@@ -379,9 +380,27 @@ Einzelstücke, dann ein LCARS-Balken pro Film mit Titel (erste `# `-Zeile der `f
 Ordnername), Zahl der Stücke und dem Anfang der Handlung als Tooltip. Ein Klick klappt den Film ein
 (gemerkt im Browser; der offene Song bleibt sichtbar). Das „+“ am Balken beginnt ein frisches
 Gespräch „Neuer Song für „…“: “ und schickt den Film als Bezug mit; die Kontextzeile sagt Claude
-dann, in welchen Ordner das Stück gehört und wo die Filmmappe liegt. Ist ein Song aus einem Film
-offen, nennt die Kontextzeile den Film und seine Filmmappe, und der Kopf über der Partitur zeigt
-„Film: …“. Ohne Filme sieht die Liste aus wie bisher.
+dann, in welchen Ordner das Stück gehört. Ist ein Song aus einem Film offen, nennt die
+Kontextzeile den Film, und der Kopf über der Partitur zeigt „Film: …“. Ohne Filme sieht die Liste
+aus wie bisher.
+
+**„+ Neuer Film“** (`static/js/newfilm.js`) öffnet einen kleinen Dialog: Titel, „Worum geht es?“
+und Stimmungsknöpfe (mehrere gehen). Alles ist freiwillig, und das steht oben im Dialog: Ein Klick
+auf „Anlegen“ mit leeren Feldern macht „Film 1“ (Ordner `film-1`), dann „Film 2“ usw. Der Server
+(`POST /api/films` → `tools.create_film`) bildet den Ordnernamen aus dem Titel (`film_slug`: klein,
+Umlaute ausgeschrieben, sonst nur `a-z0-9-`; belegt oder gleich einem Einzelstück → `-2`, `-3` …),
+macht aus allem eine Zeile Text (Titel höchstens 60, Handlung 600 Zeichen) und schreibt die
+`film.md` nach der Vorlage in AGENTS.md. Was fehlt, steht dort als `noch offen`, eine fehlende
+Handlung als freundlicher Satz, dass man sie ergänzen kann, aber nicht muss. Danach zeigt die
+Songliste den Film, und der Chat beginnt wie beim „+“ das erste Stück. Der Knopf braucht nur die
+Verbindung zum Server, nicht Claude.
+
+**Die Filmmappe geht immer mit:** Betrifft eine Nachricht einen Film (offener Song aus dem Film oder
+„+“ am Film), setzt `chat.py` (`film_brief`) den Inhalt der `film.md` unter die Zeile `[Studio: …]`,
+zwischen `--- Filmmappe songs/<film>/film.md … ---` und `--- Ende Filmmappe ---`, gekürzt ab
+6000 Zeichen (`FILM_BRIEF_MAX`). Der Chatverlauf zeigt nur, was das Kind geschrieben hat. Laut
+Studio-Hinweis legt Claude, was `noch offen` ist, beim ersten Stück fest und trägt es in die Mappe
+ein, und es fragt nicht extra danach.
 
 Intern heißt jeder Song mit seiner ID (`band`, `nachtwald/01-vorspann`). Vorschau, Lock und
 Arbeitsordner benutzen die flache Form mit `~` (`output/.studio/nachtwald~01-vorspann/`), damit

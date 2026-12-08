@@ -102,6 +102,79 @@ def test_film_notes_are_capped(songs: Path) -> None:
     assert tools.film_info("piraten")["summary"].endswith("…")
 
 
+# --- a new film ("+ Neuer Film" in the studio) -----------------------------------------
+
+
+@pytest.mark.parametrize(("title", "slug"), [
+    ("Die Nacht im Wald", "die-nacht-im-wald"),
+    ("Ärger über Größe", "aerger-ueber-groesse"),
+    ("  Café – Crème! ", "cafe-creme"),
+    ("!!!", "film"),
+    ("", "film"),
+])
+def test_film_slug(title: str, slug: str) -> None:
+    assert tools.film_slug(title) == slug
+
+
+def test_film_slug_of_a_long_title_fits() -> None:
+    slug = tools.film_slug("Der allerlängste Filmtitel, den sich ein Kind je ausgedacht hat, wirklich")
+    assert len(slug) <= tools.FILM_SLUG_MAX and not slug.endswith("-")
+    assert tools.FILM_RE.match(slug + "-999")
+
+
+def test_new_film_name_skips_what_is_taken(songs: Path) -> None:
+    assert tools.new_film_name("Die Nacht im Wald") == "die-nacht-im-wald"
+    assert tools.new_film_name("Nachtwald") == "nachtwald-2"  # folder exists
+    assert tools.new_film_name("Band") == "band-2"  # a loose song songs/band.ly: render band would be ambiguous
+    assert tools.new_film_name("") == "film-1"
+    (songs / "film-1").mkdir()
+    assert tools.new_film_name("") == "film-2"
+
+
+def test_film_notes_text_with_everything() -> None:
+    text = tools.film_notes_text("Die Nacht im Wald", "Zwei Freunde verlaufen sich.", ["gruselig", "spannend"])
+    assert text == ("# Die Nacht im Wald\n\n## Worum geht es?\nZwei Freunde verlaufen sich.\n\n"
+                    "## Klang für alle Stücke\n- Grundstimmung: gruselig, spannend\n"
+                    "- Besetzung: noch offen\n- Tonart und Tempo: noch offen\n")
+
+
+def test_create_film_with_everything(songs: Path) -> None:
+    info = tools.create_film("Im All", "Ein Roboter sucht seinen Hund.", ["abenteuerlich", "fröhlich"])
+    assert info == {"name": "im-all", "title": "Im All", "notes": True,
+                    "summary": "Ein Roboter sucht seinen Hund."}
+    text = (songs / "im-all" / "film.md").read_text(encoding="utf-8")
+    assert "- Grundstimmung: abenteuerlich, fröhlich" in text
+    assert "im-all" in [f["name"] for f in tools.films()]
+
+
+def test_create_film_needs_nothing(songs: Path) -> None:
+    """Everything is optional: no title, no story, no mood still makes a film."""
+    info = tools.create_film()
+    assert (info["name"], info["title"]) == ("film-1", "Film 1")
+    text = (songs / "film-1" / "film.md").read_text(encoding="utf-8")
+    assert text == tools.film_notes_text("Film 1")
+    assert tools.ABOUT_OPEN in text and text.count("noch offen") == 3
+    assert info["summary"] == tools.ABOUT_OPEN  # the friendly hint shows up as the tooltip
+    assert tools.create_film("", "", [])["title"] == "Film 2"
+
+
+def test_create_film_cleans_what_comes_in(songs: Path) -> None:
+    info = tools.create_film("Die\nNacht\x00 im   Wald\n# Hack", "x" * 900,
+                             ["gruselig", "x1", "a" * 21, "gruselig", 3, "ab-cd", "<b>", "traurig", "lustig"])
+    assert info["title"] == "Die Nacht im Wald # Hack"  # one line: no extra heading sneaks in
+    text = (songs / info["name"] / "film.md").read_text(encoding="utf-8")
+    assert text.splitlines()[0] == "# Die Nacht im Wald # Hack"
+    assert "x" * tools.FILM_ABOUT_MAX in text and "x" * (tools.FILM_ABOUT_MAX + 1) not in text
+    assert "- Grundstimmung: gruselig, ab-cd, traurig, lustig\n" in text
+    assert tools.create_film(123, None, "gruselig")["title"] == "Film 1"  # wrong types: just empty
+
+
+def test_create_film_twice_same_title(songs: Path) -> None:
+    assert tools.create_film("Piraten")["name"] == "piraten-2"  # songs/piraten/ is already a film
+    assert tools.create_film("Piraten")["name"] == "piraten-3"
+    assert (songs / "piraten" / "01-vorspann.ly").exists()  # the old film is untouched
+
+
 # --- render: which songs ---------------------------------------------------------------
 
 

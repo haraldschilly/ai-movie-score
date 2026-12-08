@@ -8,6 +8,9 @@ tools/
 soundfonts/*.sf2
 soundfonts/*.sf3
 
+# Private Notizen und Ideen (nicht für GitHub)
+notizen/
+
 .venv/
 __pycache__/
 *.pyc

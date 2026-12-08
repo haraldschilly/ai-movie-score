@@ -9,14 +9,18 @@ Works on Windows, macOS and Linux:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform
 import re
 import shutil
 import sys
+import unicodedata
 import urllib.request
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 # Repo root: src/filmmusik/tools.py -> ../../  (works no matter where you run `uv run` from)
 ROOT = Path(__file__).resolve().parents[2]
@@ -284,6 +288,112 @@ def film_info(film: str) -> dict:
 
 def films() -> list[dict]:
     return [film_info(d.name) for d in film_dirs()]
+
+
+# --- a new film (studio: "+ Neuer Film") -------------------------------------
+#
+# Everything the child enters is optional: no title -> "Film 1" in songs/film-1/.
+# What is not decided yet says "noch offen"; Claude fills it in with the first piece.
+
+FILM_TITLE_MAX = 60
+FILM_ABOUT_MAX = 600
+FILM_MOODS_MAX = 5
+FILM_MOOD_MAX = 20
+FILM_SLUG_MAX = 40  # plus "-999" still fits FILM_NAME (48)
+OPEN = "noch offen"
+ABOUT_OPEN = "Noch offen. Du kannst das hier oder im Chat ergänzen, wenn du magst, musst aber nicht."
+_FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
+_MOOD_RE = re.compile(r"[^\W\d_]+(?:[ -][^\W\d_]+)*")  # letters (umlauts too), single spaces or "-"
+
+
+def ascii_fold(s: str) -> str:
+    """`Größe Ärger` -> `Groesse Aerger`: umlauts spelled out, everything else plain ASCII."""
+    return unicodedata.normalize("NFKD", s.translate(_FOLD)).encode("ascii", "ignore").decode()
+
+
+def film_slug(title: str) -> str:
+    """`Die Nacht im Wald!` -> `die-nacht-im-wald` (a folder name; `film` if nothing is left)."""
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_fold(title).lower()).strip("-")
+    return slug[:FILM_SLUG_MAX].rstrip("-") or "film"
+
+
+def _film_name_free(name: str) -> bool:
+    # like the chat's rule: a film may not be named like a loose song (render <name> would be ambiguous)
+    return (bool(FILM_RE.match(name)) and not os.path.lexists(SONGS / name)
+            and not os.path.lexists(SONGS / f"{name}.ly"))
+
+
+def _film_names(title: str) -> Iterator[str]:
+    if title:
+        base, first = film_slug(title), 2
+        yield base
+    else:
+        base, first = "film", 1
+    for n in range(first, 1000):
+        yield f"{base}-{n}"
+
+
+def new_film_name(title: str) -> str:
+    """The first free folder: `die-nacht-im-wald`, `die-nacht-im-wald-2` …; without title `film-1` …"""
+    name = next((n for n in _film_names(title) if _film_name_free(n)), None)
+    if name is None:
+        raise ValueError("Es gibt schon sehr viele Filme mit diesem Namen. Nimm einen anderen Titel.")
+    return name
+
+
+def _one_line(text: Any, limit: int) -> str:
+    """Plain text on one line: control characters and line breaks become spaces."""
+    if not isinstance(text, str):
+        return ""
+    s = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    return s[:limit].rstrip()
+
+
+def _clean_moods(moods: Any) -> list[str]:
+    out: list[str] = []
+    for m in moods if isinstance(moods, list) else []:
+        m = _one_line(m, 200)
+        if m and len(m) <= FILM_MOOD_MAX and _MOOD_RE.fullmatch(m) and m not in out:
+            out.append(m)
+    return out[:FILM_MOODS_MAX]
+
+
+def film_notes_text(title: str, about: str = "", moods: list[str] | None = None) -> str:
+    """The film.md a new film starts with (template as in AGENTS.md, „Filme“)."""
+    return (f"# {title}\n\n"
+            f"## Worum geht es?\n{about or ABOUT_OPEN}\n\n"
+            "## Klang für alle Stücke\n"
+            f"- Grundstimmung: {', '.join(moods or []) or OPEN}\n"
+            f"- Besetzung: {OPEN}\n"
+            f"- Tonart und Tempo: {OPEN}\n")
+
+
+def create_film(title: Any = "", about: Any = "", moods: Any = None) -> dict:
+    """Make songs/<film>/ with its film.md. Every field may be empty. Returns film_info().
+
+    Raises ValueError (with a text for the child) only if nothing could be made."""
+    title, about = _one_line(title, FILM_TITLE_MAX), _one_line(about, FILM_ABOUT_MAX)
+    clean_moods = _clean_moods(moods)
+    for name in _film_names(title):
+        if not _film_name_free(name):
+            continue
+        folder = SONGS / name
+        try:
+            folder.mkdir(parents=True)
+        except FileExistsError:
+            continue  # someone was faster: take the next name
+        except OSError as e:
+            raise ValueError("Der Film ließ sich gerade nicht anlegen. Frag bitte einen Erwachsenen.") from e
+        shown = title or f"Film {name.rsplit('-', 1)[1]}"
+        try:
+            with (folder / FILM_NOTES).open("x", encoding="utf-8", newline="\n") as f:
+                f.write(film_notes_text(shown, about, clean_moods))
+        except OSError as e:
+            with contextlib.suppress(OSError):
+                folder.rmdir()
+            raise ValueError("Der Film ließ sich gerade nicht anlegen. Frag bitte einen Erwachsenen.") from e
+        return film_info(name)
+    raise ValueError("Es gibt schon sehr viele Filme mit diesem Namen. Nimm einen anderen Titel.")
 
 
 # --- misc --------------------------------------------------------------

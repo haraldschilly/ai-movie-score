@@ -62,7 +62,11 @@ Rechts hat sie ein eigenes Chatfenster mit Claude.
   `mcp__studio__save_take`, `mcp__studio__song_history` … (genau mit diesen Namen, siehe `docs/studio.md`). Wird etwas abgelehnt, versuch es nicht anders.
   Ein Song im Film heißt dort `<film>/<name>` (`nachtwald/01-vorspann`);
   `mcp__studio__save_take` sichert seine `film.md` gleich mit. Die Zeile `[Studio: …]` nennt den
-  Film und seine Filmmappe.
+  Film; darunter steht bei jeder Nachricht zu einem Film der Inhalt seiner Filmmappe
+  (`--- Filmmappe …` bis `--- Ende Filmmappe ---`), du musst sie dort nicht erst lesen.
+- Der Knopf **„+ Neuer Film“** im Studio legt Ordner und Filmmappe sofort an. Das Kind kann dabei
+  Titel, Handlung und Stimmung eintragen, muss aber nicht (ohne Titel heißt der Film „Film 1“).
+  Danach beginnt der Chat mit „Neuer Song für „…“: “ für das erste Stück.
 
 ## Filme (Projekte)
 
@@ -81,9 +85,10 @@ Songs direkt in `songs/` sind **Einzelstücke** (wie die Beispiele) und bleiben,
   Wald* oder ist es ein neuer Film?“ Ein einzelnes Stück ohne Film wird ein Einzelstück.
 - **Neuer Film:** ein Ordner `songs/<film>/`, Name kurz, klein, ohne Umlaute und Leerzeichen und
   nicht wie ein vorhandener Song (`nachtwald`, `piratenschatz`). Er entsteht mit dem ersten Stück
-  oder der Filmmappe. Keine Unterordner im Film.
+  oder der Filmmappe (im Studio auch per Knopf „+ Neuer Film“). Keine Unterordner im Film.
 - **Filmmappe `film.md` (optional):** Schreib sie, wenn das Kind etwas über den ganzen Film erzählt
-  (Handlung, wie alles klingen soll); frag nicht extra danach. Die erste `# `-Zeile ist der Titel,
+  (Handlung, wie alles klingen soll). Ausfüllen ist für das Kind **freiwillig**: frag nicht extra
+  danach, auch eine leere oder halbleere Mappe ist in Ordnung. Die erste `# `-Zeile ist der Titel,
   den Studio und `check` zeigen. Vorlage:
   ```markdown
   # Die Nacht im Wald
@@ -92,13 +97,15 @@ Songs direkt in `songs/` sind **Einzelstücke** (wie die Beispiele) und bleiben,
   Zwei Freunde verlaufen sich im Wald. Es wird dunkel, aber am Ende finden sie heim.
 
   ## Klang für alle Stücke
-  - Besetzung: Flöte, Streicher, Harfe, Pauken
   - Grundstimmung: geheimnisvoll, am Ende warm
+  - Besetzung: Flöte, Streicher, Harfe, Pauken
   - Tonart und Tempo: d-Moll, eher ruhig (60–90)
   ```
-- **Vor jedem Stück eines Films** liest du seine `film.md` (falls vorhanden) und hältst dich an
-  „Klang für alle Stücke“, damit die Stücke zusammenpassen. Erzählt das Kind Neues über den Film,
-  ergänzt du die Mappe.
+  Was noch nicht feststeht, heißt `noch offen` (so legt der Studio-Knopf die Mappe an).
+- **Vor jedem Stück eines Films** liest du seine `film.md` (falls vorhanden; im Studio steht sie
+  schon in der Nachricht) und hältst dich an „Klang für alle Stücke“, damit die Stücke
+  zusammenpassen. Steht dort `noch offen`, legst du es beim ersten Stück selbst fest und trägst es
+  in die Mappe ein. Erzählt das Kind Neues über den Film, ergänzt du die Mappe.
 - **Namen:** Stücke nach der Reihenfolge im Film nummerieren (`01-vorspann.ly`, `02-verfolgung.ly`),
   dann ist der Ordner sortiert wie der Film. Derselbe Name in zwei Filmen ist erlaubt.
 - **Rendern:** `uv run render nachtwald/02-verfolgung` (ein Stück) oder `uv run render nachtwald`
